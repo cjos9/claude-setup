@@ -319,17 +319,25 @@ const WSL_MACHINE = { os: "windows", wsl: { distro: "Dev" } };
 
 test("runIn linux runs in the WSL distro on Windows, without a shell", () => {
   assert.deepEqual(
-    commandSpec("uv run pytest", { runIn: "linux", root: "C:\\My Repos\\app", machine: WSL_MACHINE, platform: "win32" }),
+    commandSpec("uv run pytest", { runIn: "linux", root: "C:\\My Repos\\app", machine: WSL_MACHINE, platform: "win32", env: {} }),
     { file: "wsl.exe", args: ["-d", "Dev", "--cd", "C:\\My Repos\\app", "--exec", "bash", "-lc", "uv run pytest"], shell: false },
   );
 });
 
 test("runIn linux runs on the host on macOS, without a distro, or without machine facts", () => {
   const host = { file: "uv run pytest", args: [], shell: true };
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin" }), host);
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: { os: "windows" }, platform: "win32" }), host);
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32" }), host);
-  assert.deepEqual(commandSpec("dotnet build", { runIn: null, root: "C:\\r", machine: WSL_MACHINE, platform: "win32" }), { file: "dotnet build", args: [], shell: true });
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin", env: {} }), host);
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: { os: "windows" }, platform: "win32", env: {} }), host);
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32", env: {} }), host);
+  assert.deepEqual(commandSpec("dotnet build", { runIn: null, root: "C:\\r", machine: WSL_MACHINE, platform: "win32", env: {} }), { file: "dotnet build", args: [], shell: true });
+});
+
+test("FLOW_WSL_DISTRO picks the distro for runIn linux on Windows, also where none was detected", () => {
+  const env = { FLOW_WSL_DISTRO: "Work" };
+  const inWork = { file: "wsl.exe", args: ["-d", "Work", "--cd", "C:\\r", "--exec", "bash", "-lc", "make lint"], shell: false };
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "C:\\r", machine: WSL_MACHINE, platform: "win32", env }), inWork);
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32", env }), inWork);
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin", env }), { file: "make lint", args: [], shell: true });
 });
 
 test("a missing or corrupt machine.json reads as null", (t) => {
