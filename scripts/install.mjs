@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Installs the claude-setup template, an optional profile and the detected machine facts into
-// ~/.claude. Usage: install.mjs [--profile <dir>] [--pull] [--no-plugins]
+// Installs the claude-setup template, an optional team folder and profile, and the detected machine
+// facts into ~/.claude. Usage: install.mjs [--profile <dir>] [--team <dir>] [--pull] [--no-plugins]
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +23,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARKETPLACE = "claude-setup";
 const FLOW = `flow@${MARKETPLACE}`;
 const KEEP_BACKUPS = 10;
-const INSTALLED = "installed.json"; // the claude-setup version, the profile, its keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
+const INSTALLED = "installed.json"; // the claude-setup version, the profile and team folder, the profile's keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
 // The template's permission lists and plugins as installs put them into settings.json before
 // installed.json recorded them.
 const UNRECORDED_PLUGINS = {
@@ -45,9 +45,10 @@ const NOTHING_INSTALLED = { profile: null, keys: [], values: {}, lists: {}, auto
 class UserError extends Error {}
 
 function parseArgs(argv) {
-  const args = { profile: null, pull: false, plugins: true };
+  const args = { profile: null, team: null, pull: false, plugins: true };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--profile" && argv[i + 1]) args.profile = argv[++i];
+    else if (argv[i] === "--team" && argv[i + 1]) args.team = argv[++i];
     else if (argv[i] === "--pull") args.pull = true;
     else if (argv[i] === "--no-plugins") args.plugins = false;
     else return null;
@@ -55,8 +56,8 @@ function parseArgs(argv) {
   return args;
 }
 
-// A relative profile path is looked up from the current directory, then from the repository.
-function resolveProfile(dir, cwd) {
+// A relative --profile or --team path is looked up from the current directory, then from the repository.
+function resolveDir(dir, cwd) {
   const fromCwd = path.resolve(cwd, dir);
   const fromRepo = path.resolve(REPO, dir);
   return !fs.existsSync(fromCwd) && fs.existsSync(fromRepo) ? fromRepo : fromCwd;
@@ -126,17 +127,16 @@ function machineFacts(stateDir) {
   return machine;
 }
 
-// A team's fork adds its own layer in team/; CLAUDE_SETUP_TEAM points to another folder, a relative
-// one from the current folder.
-const teamDir = () => (process.env.CLAUDE_SETUP_TEAM ? path.resolve(process.env.CLAUDE_SETUP_TEAM) : path.join(REPO, "team"));
+// The team layer: the folder given with --team (null when none was given), else a fork's own team/.
+const teamFolder = (team) => team ?? path.join(REPO, "team");
 
 // The team layers over the template, and from then on both count as the base: what a profile adds
 // on top of it is the profile's, the rest never goes into a profile.
-function layers(profile, machine) {
-  const team = teamDir();
-  const vars = { REPO, TEAM: team, PROFILE: profile };
+function layers({ profile, team }, machine) {
+  const teamDir = teamFolder(team);
+  const vars = { REPO, TEAM: teamDir, PROFILE: profile };
   const template = resolvePlaceholders(readSettings(path.join(REPO, "template", "settings.json")), vars);
-  const teamSettings = resolvePlaceholders(readSettings(path.join(team, "settings.json")), vars);
+  const teamSettings = resolvePlaceholders(readSettings(path.join(teamDir, "settings.json")), vars);
   const profileSettings = profile ? resolvePlaceholders(readSettings(path.join(profile, "settings.json")), vars) : {};
   return { vars, template: layerSettings(template, teamSettings), profileSettings, machineLines: machine ? machineEnvironmentLines(machine) : [] };
 }
@@ -145,17 +145,22 @@ function layers(profile, machine) {
 const previousLists = (installed) => (installed ? installed.lists ?? UNRECORDED_LISTS : null);
 const previousPlugins = (installed) => (installed ? installed.plugins ?? UNRECORDED_PLUGINS : {});
 
-// settings.json only reflects the profile that was installed on this machine, so --pull writes into
-// that one. Installs from before installed.json existed are known from config.json.
-function pull({ claudeDir, stateDir, profile, rememberedProfile, log }) {
+// settings.json only reflects the profile and the team folder installed on this machine, so --pull
+// writes into that profile, with that team as part of the base. Installs from before installed.json
+// existed are known from config.json.
+function pull({ claudeDir, stateDir, profile, team, config, log }) {
   if (!profile) throw new UserError("--pull needs a profile: run the installer with --profile <dir> first");
   const installed = readJson(path.join(stateDir, INSTALLED), null);
-  const installedProfile = installed ? installed.profile : rememberedProfile;
+  const installedProfile = installed ? installed.profile : config.profile ?? null;
   if (installedProfile !== profile) {
     throw new UserError(`--pull writes into the profile installed on this machine (${installedProfile ?? "none"}). Run the installer with --profile ${profile} first.`);
   }
+  const installedTeam = installed ? installed.team ?? null : config.team ?? null;
+  if (installedTeam !== team) {
+    throw new UserError(`--pull works with the team folder installed on this machine (${installedTeam ?? "none"}). Run the installer with --team ${team ?? "<dir>"} first.`);
+  }
   const machine = readJson(path.join(stateDir, "machine.json"), null);
-  const { vars, template, profileSettings, machineLines } = layers(profile, machine);
+  const { vars, template, profileSettings, machineLines } = layers({ profile, team }, machine);
   const managed = layerSettings(template, profileSettings, machineLines);
   const user = dropStaleListEntries(readSettings(path.join(claudeDir, "settings.json")), previousLists(installed), managed);
   const installedKeys = Array.isArray(installed?.keys) ? installed.keys : [];
@@ -188,8 +193,8 @@ function plugins({ claudeDir, managed, log }) {
   log(before && before === after ? `flow plugin already current (${after})` : `flow plugin updated (${before} -> ${after}); restart running Claude Code sessions`);
 }
 
-function claudeMd({ home, claudeDir, stateDir, profile, log }) {
-  const teamMd = path.join(teamDir(), "CLAUDE.md");
+function claudeMd({ home, claudeDir, stateDir, profile, team, log }) {
+  const teamMd = path.join(teamFolder(team), "CLAUDE.md");
   const files = [
     importTarget(path.join(REPO, "template", "CLAUDE.md"), stateDir, "template.md"),
     fs.existsSync(teamMd) ? importTarget(teamMd, stateDir, "team.md") : null,
@@ -231,7 +236,7 @@ function profileSetup({ profile, stateDir, log }) {
 export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = console.log } = {}) {
   const args = parseArgs(argv);
   if (!args) {
-    console.error("usage: install.mjs [--profile <dir>] [--pull] [--no-plugins]");
+    console.error("usage: install.mjs [--profile <dir>] [--team <dir>] [--pull] [--no-plugins]");
     return 2;
   }
   try {
@@ -248,23 +253,25 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
     // early still leaves a first install behind.
     const claudeMdFile = path.join(claudeDir, "CLAUDE.md");
     const firstInstall = !(fs.existsSync(claudeMdFile) && hasSetupImports(fs.readFileSync(claudeMdFile, "utf8")));
-    const profile = args.profile ? resolveProfile(args.profile, cwd) : config.profile ?? null;
+    const profile = args.profile ? resolveDir(args.profile, cwd) : config.profile ?? null;
     if (profile && !fs.existsSync(profile)) throw new UserError(`The profile ${profile} does not exist. Pass --profile <dir> again.`);
+    const team = args.team ? resolveDir(args.team, cwd) : config.team ?? null;
+    if (team && !fs.existsSync(team)) throw new UserError(`The team folder ${team} does not exist. Pass --team <dir> again.`);
     if (args.pull) {
-      pull({ claudeDir, stateDir, profile, rememberedProfile: config.profile ?? null, log });
+      pull({ claudeDir, stateDir, profile, team, config, log });
       return 0;
     }
-    if (profile !== (config.profile ?? null)) writeJson(configFile, { ...config, profile });
+    if (profile !== (config.profile ?? null) || team !== (config.team ?? null)) writeJson(configFile, { ...config, profile, team });
 
     // Read every settings file before changing anything, so a file that does not parse stops the
     // install before plugins or settings are touched.
     const settingsFile = path.join(claudeDir, "settings.json");
     const user = readSettings(settingsFile);
-    layers(profile, null);
+    layers({ profile, team }, null);
 
     const backupDir = backup(claudeDir, log);
     const machine = machineFacts(stateDir);
-    const { template, profileSettings, machineLines } = layers(profile, machine);
+    const { template, profileSettings, machineLines } = layers({ profile, team }, machine);
     log(`Machine: ${machineEnvironmentLine(machine)}`);
     log(toolsLine(machine));
     log(forgesLine(machine));
@@ -282,8 +289,8 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
       writeJson(settingsFile, next);
       log(`settings.json updated: ${changed.join(", ")}`);
     }
-    writeJson(path.join(stateDir, INSTALLED), { version, profile, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
-    claudeMd({ home, claudeDir, stateDir, profile, log });
+    writeJson(path.join(stateDir, INSTALLED), { version, profile, team, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
+    claudeMd({ home, claudeDir, stateDir, profile, team, log });
     checkProfileClaudeMd(profile);
     profileSetup({ profile, stateDir, log });
     return 0;
