@@ -322,7 +322,7 @@ A team, for example on a company GitLab, runs its own fork of this repository an
    git push -u origin main
    ```
 
-2. Put the team's rules into `team/` (see [The team layer](#the-team-layer)) on a branch and merge them through a merge request. Leave every other file as upstream has it, including `docs/superpowers/`.
+2. Put the team's rules into `team/` (see [The team layer](#the-team-layer)) on a branch and merge them through a merge request. Leave every other file as upstream has it.
 3. Team members clone the team repository and [set up their machines](#2-set-up-a-machine) with their own profiles.
 
 To bring upstream changes into the fork, the maintainer merges them on a branch and opens a merge request:
