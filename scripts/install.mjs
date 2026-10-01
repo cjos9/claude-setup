@@ -294,6 +294,7 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Real paths on both sides: Node loads a script started through a symlinked folder from its real path.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }
