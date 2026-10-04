@@ -177,11 +177,12 @@ function plugins({ claudeDir, managed, log }) {
   const known = readJson(path.join(claudeDir, "plugins", "known_marketplaces.json"), null);
   const marketplace = ensureMarketplace({ run: runClaude, known, name: MARKETPLACE, dir: REPO });
   if (marketplace !== "current") log(`Marketplace ${MARKETPLACE} ${marketplace} at ${REPO}`);
-  const { added, unknown } = ensurePluginMarketplaces({ run: runClaude, known, ids: pluginIds(managed) });
+  const { added, unknown, pending } = ensurePluginMarketplaces({ run: runClaude, known, ids: pluginIds(managed), declared: managed.extraKnownMarketplaces });
   for (const name of added) log(`Marketplace ${name} added`);
+  for (const name of pending) log(`Marketplace ${name} is declared in extraKnownMarketplaces: Claude Code adds it and installs its enabled plugins when a session starts`);
   for (const name of unknown) console.warn(`warning: plugins from marketplace ${name} need it registered first: claude plugin marketplace add <source of ${name}>`);
   const flowWasInstalled = isInstalled(runClaude(["plugin", "list"]).stdout, FLOW);
-  const { installed, failed } = installMissing({ run: runClaude, ids: pluginIds(managed) });
+  const { installed, failed } = installMissing({ run: runClaude, ids: pluginIds(managed), pending });
   for (const id of installed) log(`Installed plugin ${id}`);
   for (const id of failed) console.warn(`warning: could not install plugin ${id}; install it with: claude plugin install ${id}`);
   if (!flowWasInstalled) return;

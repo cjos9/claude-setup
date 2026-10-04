@@ -13,7 +13,7 @@ test("the official marketplace is registered when a fresh machine does not know 
   const ids = ["superpowers@claude-plugins-official", "flow@claude-setup", "x@someone-else"];
   const result = ensurePluginMarketplaces({ run, known: null, ids });
   assert.deepEqual(calls, ["plugin marketplace add anthropics/claude-plugins-official"]);
-  assert.deepEqual(result, { added: ["claude-plugins-official"], unknown: ["someone-else"] });
+  assert.deepEqual(result, { added: ["claude-plugins-official"], unknown: ["someone-else"], pending: [] });
   calls.length = 0;
   ensurePluginMarketplaces({ run, known: { "claude-plugins-official": {}, "someone-else": {} }, ids });
   assert.deepEqual(calls, []);
@@ -61,6 +61,19 @@ test("only missing plugins are installed and a failure does not stop the others"
   const result = installMissing({ run, ids: ["a@m", "b@m", "c@m"] });
   assert.deepEqual(calls, ["plugin list", "plugin install b@m --scope user", "plugin install c@m --scope user"]);
   assert.deepEqual(result, { installed: ["c@m"], failed: ["b@m"] });
+});
+
+// Claude Code adds a marketplace that settings declare in extraKnownMarketplaces when a session
+// starts, and downloads the enabled plugins from it.
+test("a marketplace the settings declare is left to Claude Code, and so are its plugins", () => {
+  const { calls, run } = recorder({ "plugin list": { ok: true, stdout: "" } });
+  const ids = ["plc@team-tools", "x@someone-else"];
+  const declared = { "team-tools": { source: { source: "git", url: "https://git.example.com/team/tools.git" } } };
+  const result = ensurePluginMarketplaces({ run, known: null, ids, declared });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(result, { added: [], unknown: ["someone-else"], pending: ["team-tools"] });
+  installMissing({ run, ids, pending: result.pending });
+  assert.deepEqual(calls, ["plugin list", "plugin install x@someone-else --scope user"]);
 });
 
 test("refreshing reports the cached commit before and after", () => {

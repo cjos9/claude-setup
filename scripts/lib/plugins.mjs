@@ -33,25 +33,29 @@ export function ensureMarketplace({ run, known, name, dir, platform = process.pl
 }
 
 // A fresh machine may not know the marketplaces the enabled plugins come from. The official one is
-// added from its GitHub repo; others cannot be guessed and are returned so the installer can warn.
+// added from its GitHub repo. One that settings declare in extraKnownMarketplaces is pending: Claude
+// Code adds it when a session starts and downloads its enabled plugins. Others cannot be guessed and
+// are returned so the installer can warn.
 const KNOWN_SOURCES = { "claude-plugins-official": "anthropics/claude-plugins-official" };
 
-export function ensurePluginMarketplaces({ run, known, ids, skip = ["claude-setup"] }) {
-  const result = { added: [], unknown: [] };
+export function ensurePluginMarketplaces({ run, known, ids, declared = {}, skip = ["claude-setup"] }) {
+  const result = { added: [], unknown: [], pending: [] };
   const needed = [...new Set(ids.map((id) => id.split("@")[1]).filter(Boolean))];
   for (const name of needed) {
     if (skip.includes(name) || known?.[name]) continue;
     if (KNOWN_SOURCES[name] && run(["plugin", "marketplace", "add", KNOWN_SOURCES[name]]).ok) result.added.push(name);
+    else if (Object.hasOwn(declared ?? {}, name)) result.pending.push(name);
     else result.unknown.push(name);
   }
   return result;
 }
 
-export function installMissing({ run, ids }) {
+// Plugins from a pending marketplace are left to Claude Code, which downloads them once it adds the marketplace.
+export function installMissing({ run, ids, pending = [] }) {
   const list = run(["plugin", "list"]).stdout;
   const result = { installed: [], failed: [] };
   for (const id of ids) {
-    if (isInstalled(list, id)) continue;
+    if (isInstalled(list, id) || pending.includes(id.split("@")[1])) continue;
     (run(["plugin", "install", id, "--scope", "user"]).ok ? result.installed : result.failed).push(id);
   }
   return result;

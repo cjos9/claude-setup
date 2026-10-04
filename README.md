@@ -287,7 +287,18 @@ A skill is a folder with a `SKILL.md`: a YAML header with a `name` and a `descri
 | `~/.claude/skills/<name>/SKILL.md` | You, in every project on this machine |
 | A plugin | Everyone who installs the plugin |
 
-A team that needs its skills in many repositories puts them into a plugin in a marketplace repository of its own (see [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)) and enables the plugin in the team folder's `settings.json`. Each member adds the marketplace once with `claude plugin marketplace add <url>`; from then on the installer installs the plugin. New versions arrive when auto-update is on for the marketplace (`/plugin` → Marketplaces) or after `claude plugin marketplace update <name>` and `claude plugin update <plugin>@<name>`.
+A team that needs its skills in many repositories puts them into a plugin in a marketplace: a Git repository with a `.claude-plugin/marketplace.json` (see [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)), which can be the team repository itself. The team folder's `settings.json` declares the marketplace and enables the plugin:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "team-tools": { "source": { "source": "git", "url": "<clone URL of the marketplace repository>" }, "autoUpdate": true }
+  },
+  "enabledPlugins": { "plc@team-tools": true }
+}
+```
+
+After the next install, Claude Code adds the marketplace and installs the plugin when a session starts. With `autoUpdate`, later sessions pick up new commits, as long as the plugin's `plugin.json` has no `version`; with a `version`, everyone stays on it until it is raised.
 
 ### Commands worth knowing
 
