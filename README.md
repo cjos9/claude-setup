@@ -131,7 +131,7 @@ You:
 git switch main && git pull
 ```
 
-Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository; run the installer; restart Claude Code.
+Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code.
 
 ### Step 2: Start a session for the task
 
@@ -140,7 +140,7 @@ You start Claude in the repository:
 - One task at a time: `claude`
 - Several tasks in parallel: `claude --worktree <task-name>`, one worktree per task (see [section 5](#5-working-in-parallel-and-on-several-machines))
 
-Auto mode is on: Claude works without asking for routine actions, and a classifier stops risky ones. `Shift+Tab` switches to plan mode or manual approval when you want more control. If your plan, the model or your organisation's settings do not allow auto mode, sessions start in manual mode instead; the guards and the stop check work the same.
+Auto mode is on: Claude works without asking for routine actions, and a classifier stops risky ones. `Shift+Tab` switches to plan mode or manual approval when you want more control. Where auto mode is not available (the model or your provider does not support it, or your organisation turned it off), sessions start in manual mode instead; the guards and the stop check work the same.
 
 ### Step 3: Describe the task
 
@@ -275,11 +275,11 @@ A team shares settings and rules through a team folder with the two files below.
 | `settings.json` | Settings for everyone in the team, merged like a profile: permission lists and `autoMode.environment` add to the template's, other values replace them, and a profile's values win over the team's. The team's trusted infrastructure (hosts, registries, its forge) goes into `autoMode.environment`; `${TEAM}` stands for the team folder's path. |
 | `CLAUDE.md` | Team conventions. Claude reads them after the template's rules and before the profile's. |
 
-`--pull` never writes into the team folder, and team entries stay out of profiles. Permission entries and `autoMode.environment` lines the team removes disappear from `settings.json` on the next install; other settings it removes, plugins included, stay until you remove them. Pass `--team <dir>` again to switch to another team folder. Rules that users must not override belong in managed settings, which the organisation's administrators set up.
+`--pull` never writes into the team folder, and team entries stay out of profiles. Permission entries and `autoMode.environment` lines the team removes disappear from `settings.json` on the next install; other settings it removes, plugins included, stay until you remove them. Pass `--team <dir>` again to switch to another team folder. The team layer applies to every project on the machine: rules and skills for one kind of project, for example the PLC repositories, belong into those repositories' `CLAUDE.md` and `.claude/skills/`. Rules that users must not override belong in managed settings, which the organisation's administrators set up.
 
 ### Adding skills
 
-A skill is a folder with a `SKILL.md`: a YAML header with a `name` and a `description`, then the instructions in Markdown. Claude loads a skill when its description fits the task, and `/<name>` runs it directly. Files next to `SKILL.md` (references, examples, scripts) are read when the instructions point to them. The [skills documentation](https://code.claude.com/docs/en/skills) lists the header fields.
+A skill is a folder with a `SKILL.md`: a YAML header whose `description` says what the skill does and when to use it, then the instructions in Markdown. Claude loads a skill when its description fits the task, and `/<folder name>` runs it directly. Files next to `SKILL.md` (references, examples, scripts) are read when the instructions point to them. The [skills documentation](https://code.claude.com/docs/en/skills) lists the other header fields.
 
 | Where | Who gets it |
 | --- | --- |
@@ -348,9 +348,9 @@ After changing anything in this repository: commit, run the installer, restart C
 
 ### Removing the setup
 
-1. Remove the plugin and its marketplace: `claude plugin uninstall flow@claude-setup`, then `claude plugin marketplace remove claude-setup`. Uninstall the other plugins you no longer want under `/plugin`.
+1. Run `claude plugin marketplace remove claude-setup`; it also uninstalls the `flow` plugin. Uninstall the other plugins you no longer want under `/plugin`.
 2. In `~/.claude/CLAUDE.md`, delete the lines from `<!-- claude-setup:begin -->` to `<!-- claude-setup:end -->`.
-3. In `~/.claude/settings.json`, remove what the setup wrote: `~/.claude/claude-setup/installed.json` lists the permission entries, `autoMode`, plugins and profile keys of the last install, and the template also sets `statusLine` and `permissions.defaultMode`. If `~/.claude/backups/` still has a backup from before your first install, you can copy its `settings.json` back instead.
+3. In `~/.claude/settings.json`, remove what the setup wrote: `~/.claude/claude-setup/installed.json` lists the permission entries, `autoMode`, plugins and profile keys of the last install, the team folder's `settings.json` names the team's keys, and the template also sets `statusLine` and `permissions.defaultMode`. If `~/.claude/backups/` still has a backup from before your first install, you can copy its `settings.json` back instead.
 4. Delete `~/.claude/claude-setup/` and restart Claude Code.
 
 ### Fork for a team

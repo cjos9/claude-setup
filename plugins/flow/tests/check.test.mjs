@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STATE_FILE, changedPaths, commandSpec, evaluateStop, loadFlowConfig, matchesCheckOn, readMachine, runCheck, tail } from "../scripts/lib/check.mjs";
+import { STATE_FILE, changedPaths, commandSpec, evaluateStop, loadFlowConfig, matchesCheckOn, readMachine, runCheck, tail, wslDistro } from "../scripts/lib/check.mjs";
 import { removeDir, tempRepo } from "./helpers.mjs";
 
 const flow = (check, checkOn = [".cs"]) => JSON.stringify({ check, checkOn });
@@ -355,15 +355,15 @@ test("flow.json runIn and test are read, unknown runIn values are ignored", (t) 
   assert.equal(loadFlowConfig(other.dir).runIn, null);
 });
 
-test("a runIn linux check really runs in WSL", { skip: !(process.platform === "win32" && readMachine()?.wsl) && "needs WSL" }, async () => {
+test("a runIn linux check really runs in WSL", { skip: !(process.platform === "win32" && wslDistro(readMachine())) && "needs WSL" }, async () => {
   // A directory nobody deletes: WSL keeps the working directory open for a while after the command.
   const result = await runCheck(os.tmpdir(), { check: "pwd", runIn: "linux", timeoutSec: 60 });
   assert.equal(result.ok, true, result.output);
   assert.match(result.output, /^\/mnt\/[a-z]\//m);
 });
 
-test("a timed-out runIn linux check leaves no process behind in WSL", { skip: !(process.platform === "win32" && readMachine()?.wsl) && "needs WSL" }, async (t) => {
-  const wsl = (...args) => spawnSync("wsl.exe", ["-d", readMachine().wsl.distro, "--exec", ...args], { encoding: "utf8", windowsHide: true, timeout: 30000 });
+test("a timed-out runIn linux check leaves no process behind in WSL", { skip: !(process.platform === "win32" && wslDistro(readMachine())) && "needs WSL" }, async (t) => {
+  const wsl = (...args) => spawnSync("wsl.exe", ["-d", wslDistro(readMachine()), "--exec", ...args], { encoding: "utf8", windowsHide: true, timeout: 30000 });
   t.after(() => wsl("pkill", "-f", "sleep 4711"));
   assert.equal(wsl("true").status, 0, "start the distro first, so the time limit is spent on the check");
   const result = await runCheck(os.tmpdir(), { check: "echo started; sleep 4711 & sleep 4711; wait", runIn: "linux", timeoutSec: 3 });
