@@ -36,18 +36,24 @@ If `.claude/flow.json` exists, go on with step 3. Otherwise the project was neve
 
 ## 4. Review
 
+A branch gets one full review, on its first ship. It is done when every finding has a verdict (fixed, dismissed with a reason, or a follow-up) and `check` and `test` are green. A review that finds nothing is not the goal: every new full run finds other nits in the same code, so a second full review only starts another round.
+
 - Run `git fetch <remote>` and check whether `<remote>/<branch>` exists.
-- **First ship** (no `<remote>/<branch>`), or the commits since the last push add new work rather than fixes from a review: invoke the `code-review` skill on the diff against the base branch. If it runs in the background, review the diff yourself in this turn as well: its report arrives in a later turn, after the ship gate has closed.
-- **Later ship with review fixes** (`<remote>/<branch>` exists): review only the new commits, `git diff <remote>/<branch>..HEAD`, yourself in this turn, and don't invoke `code-review` again. The branch's full diff had its review on the first ship; a new background review each round finds new nits each round, and the rounds never end.
-- Handle every finding from this turn's review (with superpowers:receiving-code-review if it is available): verify it against the code, fix only real problems, and note dismissed ones with a one-line reason.
+- **First ship** (no `<remote>/<branch>`): invoke the `code-review` skill on the diff against the base branch. If it runs in the background, review the diff yourself in this turn as well: its report arrives in a later turn, after the ship gate has closed.
+- **Later ship** (`<remote>/<branch>` exists): don't invoke `code-review` again. Review only the new commits, `git diff <remote>/<branch>..HEAD`, yourself: does each fix do what its finding asked, and does it break nothing else? A shipped branch takes only fixes from its review and CI; if the new commits hold new work, stop and offer to move it to a branch of its own (one branch per task).
+- Handle every finding (with superpowers:receiving-code-review if it is available) in one pass, whatever its severity:
+  - verify it against the code;
+  - fix every real problem this branch causes, nits included;
+  - a problem that was there before the branch, or lies outside its task, is a follow-up: don't fix it here, list it under **Follow-ups** in the request description;
+  - dismiss the rest with a one-line reason.
 - After fixes, run `check` and `test` again.
-- **A background report that arrives after the turn**: verify each finding and fix only the findings it rates `important` (bugs the change adds). Record the others with a one-line verdict in the request description (`gh pr edit --body-file <file>` or `glab mr update --description "$(cat <file>)"`; without a CLI, show the user the lines to add) without changing code. If you fixed something, commit it and tell the user that the next `/flow:ship` sends it; if not, tell them the request is ready.
+- **A background report that arrives after the turn**: handle it the same way, in that turn, in one pass. Then update the request description (`gh pr edit --body-file <file>` or `glab mr update --description "$(cat <file>)"`; without a CLI, show the user the lines to add). If you fixed something, commit it and tell the user that the next `/flow:ship` sends it and is the last round; if not, tell them the request is ready.
 
 ## 5. Commit
 
 - Stage only the files that belong to the change. Never stage `.env*` files, `.claude/settings.local.json` or `.claude/.flow-state.json`.
 - Commit with a Conventional Commit message in English. Keep existing commits; don't squash.
-- Write the request description to a temporary file. Sections: **Summary** (bullets), **Verification** (commands and results), **Review** (findings fixed or dismissed with reason), **Notes** (the user's notes, if any). The title is a Conventional Commit subject.
+- Write the request description to a temporary file. Sections: **Summary** (bullets), **Verification** (commands and results), **Review** (findings fixed or dismissed with reason), **Follow-ups** (if any), **Notes** (the user's notes, if any). The title is a Conventional Commit subject.
 
 ## 6. Push and open the request
 
