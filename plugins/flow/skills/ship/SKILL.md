@@ -53,7 +53,7 @@ A branch gets one full review. It is done when every finding has a verdict (fixe
 
 - Stage only the files that belong to the change. Never stage `.env*` files, `.claude/settings.local.json` or `.claude/.flow-state.json`.
 - Commit with a Conventional Commit message in English. Keep existing commits; don't squash.
-- Write the request description to a temporary file. Sections: **Summary** (bullets), **Verification** (commands and results), **Review** (the `Full review:` line, findings fixed or dismissed with reason), **Follow-ups** (if any). For a request that exists, start from its current description and keep what still holds, **Notes** (the user's notes, if any). The title is a Conventional Commit subject.
+- Write the request description to a temporary file. Sections: **Summary** (bullets), **Verification** (commands and results), **Review** (the `Full review:` line, findings fixed or dismissed with reason), **Follow-ups** (if any), **Notes** (the user's notes, if any). For a request that exists, start from its current description and keep what still holds. The title is a Conventional Commit subject.
 
 ## 6. Push and open the request
 
