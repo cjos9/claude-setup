@@ -36,7 +36,7 @@ If `.claude/flow.json` exists, go on with step 3. Otherwise the project was neve
 
 ## 4. Review
 
-- Invoke the `code-review` skill on the diff against the base branch.
+- Invoke the `code-review` skill on the diff against the base branch. If it runs in the background, review the diff yourself in this turn as well: its report arrives in a later turn, after the ship gate has closed. Handle that report once it arrives; fixes from it go out with the next `/flow:ship`.
 - Handle every finding (with superpowers:receiving-code-review if it is available): verify it against the code, fix only real problems, and note dismissed ones with a one-line reason.
 - After fixes, run `check` and `test` again.
 

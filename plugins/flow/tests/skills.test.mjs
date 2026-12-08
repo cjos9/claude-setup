@@ -68,3 +68,8 @@ test("ship opens the ship gate for its session when the user invokes it", () => 
   assert.ok(text.includes('!`node "${CLAUDE_SKILL_DIR}/../../scripts/ship-gate.mjs" open "${CLAUDE_SESSION_ID}"`'));
   assert.match(text, /^disable-model-invocation: true$/m, "only the user starts ship, so only the user opens the gate");
 });
+
+test("ship finishes its review in the gate's turn, also when code-review runs in the background", () => {
+  const text = skill("ship");
+  assert.ok(text.includes("If it runs in the background, review the diff yourself in this turn"), "ship");
+});
