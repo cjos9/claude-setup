@@ -73,3 +73,21 @@ test("ship finishes its review in the gate's turn, also when code-review runs in
   const text = skill("ship");
   assert.ok(text.includes("If it runs in the background, review the diff yourself in this turn"), "ship");
 });
+
+test("ship reviews a branch once and handles every finding in one pass", () => {
+  const text = skill("ship");
+  for (const needle of [
+    "lacks `Full review: done`", // a lost report or a branch pushed outside ship still gets its full review
+    "don't invoke `code-review` again", // a later ship starts no new full review
+    "git log --no-merges -p <remote>/<branch>..HEAD", // a later ship checks only what is new
+    "uncommitted changes (`git diff HEAD`)", // nothing goes out unchecked
+    "git show --remerge-diff <merge>", // a merge from the base branch is not new work
+    "git fetch --prune <remote>",
+    "a review comment on the request", // human review requests are fixes too
+    "stop and offer to move it to a branch of its own", // a shipped branch takes no new work
+    "fix every real problem this branch causes, nits included", // one pass fixes every real finding
+    "list it under **Follow-ups**", // problems outside the branch don't extend it
+    "write the whole description back", // a late report never wipes the description
+  ]) assert.ok(text.includes(needle), needle);
+  assert.doesNotMatch(text, /last round/, "a fix can still fail in CI");
+});
