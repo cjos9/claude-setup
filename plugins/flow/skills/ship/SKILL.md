@@ -11,9 +11,11 @@ Notes from the user for the request: $ARGUMENTS
 
 - Branch: !`git branch --show-current`
 - Status: !`git status --short`
+- Ship gate: !`node "${CLAUDE_SKILL_DIR}/../../scripts/ship-gate.mjs" open "${CLAUDE_SESSION_ID}"`
 
 ## 1. Guard
 
+- The ship gate lets this turn push the branch and open the request; the flow guard denies both at any other time. It closes when the turn ends, also when you stop to ask the user something: then tell them to type `/flow:ship` again once they have answered. If the gate line above says `closed`, stop and show the user that line.
 - Run `node "${CLAUDE_SKILL_DIR}/../../scripts/forge.mjs"`. Its JSON names the `remote`, the forge `kind` (`github`, `gitlab`, `unknown`), the signed-in `cli` (`gh`, `glab` or `null`) and the `defaultBranch`. The base branch is `defaultBranch`; if it is `null`, ask.
 - Stop if the branch is the base branch, `main`, `master` or empty (detached HEAD). Offer to move the work to a new branch (`git switch -c <type>/<short-name>`) and ask for the name.
 

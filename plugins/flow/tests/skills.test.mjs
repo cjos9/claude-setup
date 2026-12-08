@@ -62,3 +62,9 @@ test("setup-project and ship count a test run that finds zero tests as red", () 
   assert.ok(skill("setup-project").includes("A run that finds zero tests is a wrong command"), "setup-project");
   assert.ok(skill("ship").includes("a test run that found zero tests, stops shipping"), "ship");
 });
+
+test("ship opens the ship gate for its session when the user invokes it", () => {
+  const text = skill("ship");
+  assert.ok(text.includes('!`node "${CLAUDE_SKILL_DIR}/../../scripts/ship-gate.mjs" open "${CLAUDE_SESSION_ID}"`'));
+  assert.match(text, /^disable-model-invocation: true$/m, "only the user starts ship, so only the user opens the gate");
+});

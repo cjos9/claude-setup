@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 // PreToolUse hook: asks the user before Claude pushes to the default branch (or main/master), pushes
 // tags, force-pushes, requests an auto-merge, merges a pull or merge request, starts a
-// deploy-capable pipeline or publishes a release. Every other command passes untouched.
+// deploy-capable pipeline or publishes a release. Outside /flow:ship it denies every other push and
+// the opening of a pull or merge request. Every other command passes untouched.
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { preToolUseDecision, runHook } from "./lib/hook-io.mjs";
-import { assessCommand, nativeDir } from "./lib/push-rules.mjs";
+import { assessCommand, assessShipAction, nativeDir } from "./lib/push-rules.mjs";
+import { isGateOpen } from "./lib/ship-gate.mjs";
 
 // Git Bash's own mapping for POSIX paths like /tmp; null when cygpath is not available.
 function cygpath(dir) {
@@ -42,10 +44,19 @@ await runHook(async (input) => {
   const command = input.tool_input?.command;
   if (typeof command !== "string") return null;
   const cwd = input.cwd ?? process.cwd();
+  const shell = input.tool_name === "PowerShell" ? "powershell" : "bash";
   const reason = assessCommand(command, {
     branchOf: branchResolver(cwd),
     defaultBranchOf: defaultBranchResolver(cwd),
-    shell: input.tool_name === "PowerShell" ? "powershell" : "bash",
+    shell,
   });
-  return reason ? preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`) : null;
+  if (reason) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
+  // Without a session id the gate cannot be known: fail open.
+  if (typeof input.session_id !== "string" || isGateOpen(input.session_id)) return null;
+  const shipAction = assessShipAction(command, { shell });
+  if (!shipAction) return null;
+  return preToolUseDecision(
+    "deny",
+    `flow: ${shipAction}, which only /flow:ship does. Don't push or open the request yourself: tell the user the branch is ready and that they can type /flow:ship.`,
+  );
 });

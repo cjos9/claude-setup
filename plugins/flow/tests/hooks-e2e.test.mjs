@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runScript, tempRepo } from "./helpers.mjs";
+import { spawnSync } from "node:child_process";
+import { SCRIPTS, runScript, tempRepo } from "./helpers.mjs";
 
 const decision = (stdout) => JSON.parse(stdout).hookSpecificOutput.permissionDecision;
 
@@ -90,6 +91,70 @@ test("guard-push asks when the branch cannot be determined", (t) => {
   const result = guard(`cd "${missing}" && git push`, feature.dir);
   assert.equal(decision(result.stdout), "ask");
   assert.match(reasonOf(result.stdout), /could not be determined/);
+});
+
+// A ship-gate folder of its own per test, and the hook input of one session in it.
+function gateEnv(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flow-gate-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return { FLOW_SHIP_GATE_DIR: dir };
+}
+const inSession = (command, cwd, tool = "Bash") => ({ tool_name: tool, tool_input: { command }, cwd, session_id: "session-1" });
+
+test("guard-push denies a feature-branch push and a new pull request outside /flow:ship", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  for (const command of ["git push -u origin HEAD", "gh pr create --fill", "glab mr create --yes"]) {
+    const result = runScript("guard-push.mjs", inSession(command, repo.dir), env);
+    assert.equal(result.status, 0);
+    assert.equal(decision(result.stdout), "deny", command);
+    assert.match(reasonOf(result.stdout), /\/flow:ship/, command);
+  }
+  assert.equal(runScript("guard-push.mjs", inSession("gh pr view --json url", repo.dir), env).stdout, "");
+});
+
+test("the gate /flow:ship opens lets its session push, and the stop hook closes it", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  const opened = spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { encoding: "utf8", env: { ...process.env, ...env } });
+  assert.match(opened.stdout, /^open:/);
+  assert.equal(runScript("guard-push.mjs", inSession("git push -u origin HEAD", repo.dir), env).stdout, "");
+  assert.equal(runScript("guard-push.mjs", inSession("gh pr create --fill", repo.dir), env).stdout, "");
+  const other = { ...inSession("git push", repo.dir), session_id: "session-2" };
+  assert.equal(decision(runScript("guard-push.mjs", other, env).stdout), "deny", "another session stays closed");
+
+  const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1", stop_hook_active: false }, env);
+  assert.equal(stop.stdout, "");
+  assert.equal(decision(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout), "deny");
+});
+
+test("the gate stays open while the stop hook keeps Claude working", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { env: { ...process.env, ...env } });
+  repo.write(".claude/flow.json", JSON.stringify({ check: `node -e "process.exit(2)"`, checkOn: [".cs"] }));
+  repo.write("a.cs", "class A {}");
+  const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1", stop_hook_active: false }, env);
+  assert.equal(JSON.parse(stop.stdout).decision, "block");
+  assert.equal(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout, "");
+});
+
+test("ship-gate without a session id reports the gate closed", (t) => {
+  const env = gateEnv(t);
+  const result = spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "${CLAUDE_SESSION_ID}"], { encoding: "utf8", env: { ...process.env, ...env } });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /^closed:/);
+});
+
+test("guard-push still asks before a push from main inside /flow:ship", (t) => {
+  const repo = tempRepo();
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { env: { ...process.env, ...env } });
+  assert.equal(decision(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout), "ask");
 });
 
 test("protect-files denies reading .env and allows ordinary files", () => {
