@@ -25,8 +25,8 @@ function fakeRun({ branch = "feat/x", remoteRef = true, gh, glab } = {}) {
   return { run, calls };
 }
 
-const ghPr = (fields) => ({ ok: true, stdout: JSON.stringify({ url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, ...fields }) });
-const glabMr = (fields) => ({ ok: true, stdout: JSON.stringify({ web_url: "https://gitlab.com/g/r/-/merge_requests/7", state: "opened", draft: false, ...fields }) });
+const ghPr = (fields) => ({ ok: true, stdout: JSON.stringify([{ url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, ...fields }]) });
+const glabMr = (fields) => ({ ok: true, stdout: JSON.stringify([{ web_url: "https://gitlab.com/g/r/-/merge_requests/7", state: "opened", draft: false, ...fields }]) });
 
 test("a branch without a request gets the full review", () => {
   const { run } = fakeRun({ remoteRef: false });
@@ -52,7 +52,7 @@ test("a ready request counts as reviewed: later ships check only what is new sin
   assert.equal(state.since, "origin/feat/x");
   assert.deepEqual(state.request, { url: "https://github.com/o/r/pull/7", draft: false });
   assert.ok(calls.includes("git -C /repo fetch --prune --quiet origin"), "stale remote-tracking refs are pruned first");
-  assert.ok(calls.includes("gh pr view feat/x --json url,state,isDraft"), calls.join("\n"));
+  assert.ok(calls.includes("gh pr list --head feat/x --state open --json url,state,isDraft"), calls.join("\n"));
 });
 
 test("a ready request whose remote branch is gone is checked against the base branch", () => {
@@ -61,7 +61,7 @@ test("a ready request whose remote branch is gone is checked against the base br
 });
 
 test("closed and merged requests, and failing lookups, count as no request", () => {
-  for (const gh of [ghPr({ state: "CLOSED" }), ghPr({ state: "MERGED" }), { ok: false, stdout: "" }, { ok: true, stdout: "not json" }]) {
+  for (const gh of [ghPr({ state: "CLOSED" }), ghPr({ state: "MERGED" }), { ok: true, stdout: "[]" }, { ok: true, stdout: "{}" }, { ok: false, stdout: "" }, { ok: true, stdout: "not json" }]) {
     const { run } = fakeRun({ gh });
     assert.equal(reviewState("/repo", { run, forge: GITHUB }).mode, "full", gh.stdout);
   }
@@ -72,7 +72,7 @@ test("GitLab merge requests answer through glab, drafts included", () => {
   const state = reviewState("/repo", { run: ready.run, forge: GITLAB });
   assert.equal(state.mode, "incremental");
   assert.deepEqual(state.request, { url: "https://gitlab.com/g/r/-/merge_requests/7", draft: false });
-  assert.ok(ready.calls.includes("glab mr view feat/x --output json"), ready.calls.join("\n"));
+  assert.ok(ready.calls.includes("glab mr list --source-branch feat/x --output json"), ready.calls.join("\n"));
   assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ draft: true }) }).run, forge: GITLAB }).mode, "full");
   assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ draft: undefined, work_in_progress: true }) }).run, forge: GITLAB }).mode, "full");
   assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ state: "merged" }) }).run, forge: GITLAB }).mode, "full");

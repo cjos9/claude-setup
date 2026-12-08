@@ -25,16 +25,17 @@ function parseJson(text) {
 }
 
 // The branch's open request as { url, draft }, null when there is none, undefined when no CLI can ask.
+// Lists, not `view <branch>`: view may pick an older, merged request of the same branch.
 function findRequest(forge, branch, run, cwd) {
   if (forge.kind === "github" && forge.cli === "gh") {
-    const result = run("gh", ["pr", "view", branch, "--json", "url,state,isDraft"], { cwd });
-    const pr = result.ok ? parseJson(result.stdout) : null;
-    return pr?.state === "OPEN" ? { url: pr.url ?? null, draft: pr.isDraft === true } : null;
+    const result = run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url,state,isDraft"], { cwd });
+    const pr = (result.ok ? parseJson(result.stdout) : null)?.find?.((item) => item?.state === "OPEN");
+    return pr ? { url: pr.url ?? null, draft: pr.isDraft === true } : null;
   }
   if (forge.kind === "gitlab" && forge.cli === "glab") {
-    const result = run("glab", ["mr", "view", branch, "--output", "json"], { cwd });
-    const mr = result.ok ? parseJson(result.stdout) : null;
-    return mr?.state === "opened" ? { url: mr.web_url ?? null, draft: (mr.draft ?? mr.work_in_progress) === true } : null;
+    const result = run("glab", ["mr", "list", "--source-branch", branch, "--output", "json"], { cwd });
+    const mr = (result.ok ? parseJson(result.stdout) : null)?.find?.((item) => item?.state === "opened");
+    return mr ? { url: mr.web_url ?? null, draft: (mr.draft ?? mr.work_in_progress) === true } : null;
   }
   return undefined;
 }
