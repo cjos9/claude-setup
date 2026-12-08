@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessCommand, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
+import { assessCommand, assessShipAction, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
 
 const on = (branch) => ({ branchOf: () => branch });
 
@@ -441,4 +441,86 @@ test("wrapped glab merges ask", () => {
   assert.match(assessCommand(`bash -c "glab mr merge 3"`, on("feat/x")) ?? "", /merge/);
   assert.match(assessCommand("wsl -- glab mr merge 3", on("feat/x")) ?? "", /merge/);
   assert.match(assessCommand("env GITLAB_TOKEN=x glab release create v1", on("feat/x")) ?? "", /release/);
+});
+
+test("ship actions: every push but a dry run, and opening a pull or merge request", () => {
+  for (const command of [
+    "git push",
+    "git push -u origin HEAD",
+    "git -C ../repo push origin feat/x",
+    "npm test && git push",
+    `bash -c "git push -u origin HEAD"`,
+    "wsl -- git push",
+    "git push -u origin HEAD -o merge_request.create",
+    "gh pr create --base main --title t --body-file b.md",
+    "gh pr new",
+    "glab mr create --yes",
+    "glab mr new",
+    "gh api -X POST repos/o/r/pulls -f head=feat/x",
+    "gh api repos/o/r/pulls -f title=t",
+    "glab api --method POST projects/1/merge_requests",
+  ]) {
+    assert.ok(assessShipAction(command), command);
+  }
+  assert.match(assessShipAction("gh pr create"), /opens a pull or merge request/);
+  assert.match(assessShipAction("git push"), /publishes the branch/);
+});
+
+test("ship actions leave reads, dry runs and other commands alone", () => {
+  for (const command of [
+    "git status",
+    "git push --dry-run",
+    "git push -n origin HEAD",
+    "git pull",
+    "gh pr view --json url",
+    "gh pr checks",
+    "gh pr list",
+    "glab mr view",
+    "gh api repos/o/r/pulls",
+    "gh api repos/o/r/pulls/3/comments -f body=x",
+    "echo push",
+  ]) {
+    assert.equal(assessShipAction(command), null, command);
+  }
+});
+
+test("ship actions in PowerShell", () => {
+  assert.ok(assessShipAction("Set-Location C:\r; git push", { shell: "powershell" }));
+  assert.ok(assessShipAction("& gh.exe pr create", { shell: "powershell" }));
+});
+
+test("ship actions: only a real dry-run flag exempts a push, and a trailing slash still opens a request", () => {
+  assert.equal(assessShipAction("git push -un origin HEAD"), null);
+  assert.ok(assessShipAction("git push -o -n origin feat/x"), "-n as a push option value");
+  assert.ok(assessShipAction("git push --push-option -n origin feat/x"), "-n as a push option value");
+  assert.ok(assessShipAction("gh api -X POST repos/o/r/pulls/"));
+  assert.ok(assessShipAction("glab api -X POST projects/1/merge_requests/"));
+});
+
+test("ship actions: quoted text and here-document bodies are data, not commands", () => {
+  for (const command of [
+    `git commit -m "docs: mention; git push later"`,
+    "git commit -F - <<'EOF'\nfeat: x\n\ngh pr create is denied outside ship\nEOF",
+    "cat <<EOF > notes.md\ngit push\nEOF\n",
+    "cat <<-EOF > notes.md\n\tgit push\n\tEOF\ngit status",
+  ]) {
+    assert.equal(assessShipAction(command), null, command);
+  }
+  for (const command of [
+    "cat <<EOF > notes.md\ntext\nEOF\ngit push",
+    `echo "a << b"; git push`,
+    "bash -c 'git status; git push'",
+  ]) {
+    assert.ok(assessShipAction(command), command);
+  }
+});
+
+test("api fields glued to their flag still count as fields", () => {
+  assert.ok(assessShipAction("gh api repos/o/r/pulls -ftitle=x -fhead=b -fbase=main"));
+  assert.ok(assessCommand("gh api repos/o/r/pulls/1/merge -Fmerge_method=squash"));
+});
+
+test("ship actions: an abbreviated --dry-run is a dry run", () => {
+  assert.equal(assessShipAction("git push --dry"), null);
+  assert.equal(assessShipAction("git push --dr origin HEAD"), null);
 });

@@ -1,5 +1,6 @@
 // Decides whether a shell command publishes somewhere protected and needs the user's confirmation:
 // pushes to the default branch, tags, force pushes, auto-merges, and merges or releases through gh or glab.
+// assessShipAction finds what only /flow:ship may do: push a branch, open a pull or merge request.
 import os from "node:os";
 
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
@@ -55,6 +56,13 @@ const API_RISKY_ENDPOINT = {
   gh: /(^|\/)(pulls\/\d+\/merge|merges|releases(\/.*)?)$/,
   glab: /(^|\/)(merge_requests\/\d+\/merge|releases(\/.*)?|repository\/tags(\/.*)?|jobs\/\d+\/play)$/,
 };
+// REST endpoints that open a pull or merge request, per CLI.
+const API_REQUEST_ENDPOINT = {
+  gh: /(^|\/)pulls\/?$/,
+  glab: /(^|\/)merge_requests\/?$/,
+};
+// Commands that open a pull or merge request, after glab's aliases are resolved.
+const REQUEST_COMMANDS = { gh: { pr: new Set(["create", "new"]) }, glab: { mr: new Set(["create"]) } };
 const API_FIELD_FLAGS = new Set(["-f", "-F", "--field", "--raw-field", "--input", "--form"]);
 // glab's own aliases: pipeline and pipe for ci, project for repo, ci create for ci run, mr new for mr create.
 const GLAB_GROUP_ALIASES = { pipeline: "ci", pipe: "ci", project: "repo" };
@@ -275,7 +283,6 @@ function assessGitPush(args, dir, ctx) {
     i += GIT_OPTIONS_WITH_VALUE.has(arg) ? 2 : 1;
   }
   if (args[i] !== "push") return null;
-
   const flags = [];
   const positionals = [];
   const pushArgs = args.slice(i + 1);
@@ -308,6 +315,10 @@ function assessGitPush(args, dir, ctx) {
     positionals.push(arg);
   }
 
+  if (ctx.mode === "ship") {
+    const dryRun = flags.some((flag) => flag === "-n" || (flag.length >= 4 && "--dry-run".startsWith(flag.split("=")[0])));
+    return dryRun ? null : "git push publishes the branch";
+  }
   const risky = flags.find((flag) => RISKY_PUSH_FLAGS.has(flag));
   if (risky) return `git push ${risky} rewrites, deletes or publishes more than one feature branch`;
   if (autoMerge) return `git push -o ${autoMerge} merges automatically once the pipeline passes, which may deploy`;
@@ -339,7 +350,7 @@ function assessGitPush(args, dir, ctx) {
 
 // gh api and glab api send GET unless -X/--method says otherwise or fields are given (then POST).
 // Every other word may be the endpoint: an option whose value is the next word must not hide it.
-function assessApi(cli, args) {
+function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges or publishes, which may deploy") {
   let method = null;
   let hasFields = false;
   const words = [];
@@ -350,22 +361,32 @@ function assessApi(cli, args) {
     else if (arg === "-X" || arg === "--method") method = args[++i];
     else if (API_FIELD_FLAGS.has(arg)) { hasFields = true; i++; }
     else if (/^(-f|-F|--field|--raw-field|--input|--form)=/.test(arg)) hasFields = true;
+    else if (/^-[fF]./.test(arg)) hasFields = true; // -ftitle=x: the value glued to the short flag
     else if (!arg.startsWith("-")) words.push(arg);
   }
   const verb = (method ?? (hasFields ? "POST" : "GET")).toUpperCase();
-  const endpoint = words.find((word) => API_RISKY_ENDPOINT[cli].test(word.split("?")[0]));
+  const endpoint = words.find((word) => endpoints[cli].test(word.split("?")[0]));
   if (verb === "GET" || !endpoint) return null;
-  return `${cli} api ${verb} ${endpoint} merges or publishes, which may deploy`;
+  return `${cli} api ${verb} ${endpoint} ${effect}`;
 }
 
 const unalias = (table, key) => (Object.hasOwn(table, key) ? table[key] : key);
 
-function assessForgeCli(cli, args) {
+function assessForgeCli(cli, args, mode) {
   let [group, action] = args;
-  if (group === "api") return assessApi(cli, args.slice(1));
+  if (group === "api") {
+    return mode === "ship"
+      ? assessApi(cli, args.slice(1), API_REQUEST_ENDPOINT, "opens a pull or merge request")
+      : assessApi(cli, args.slice(1));
+  }
   if (cli === "glab") {
     group = unalias(GLAB_GROUP_ALIASES, group);
     if (Object.hasOwn(GLAB_ACTION_ALIASES, group)) action = unalias(GLAB_ACTION_ALIASES[group], action);
+  }
+  if (mode === "ship") {
+    return REQUEST_COMMANDS[cli][group]?.has(action) ? `${cli} ${group} ${action} opens a pull or merge request` : null;
+  }
+  if (cli === "glab") {
     if (group === "mr" && args.some((arg) => /^--auto-merge(=(?!false$).*)?$/.test(arg))) {
       return `glab mr ${action} --auto-merge merges automatically once the pipeline passes, which may deploy`;
     }
@@ -478,7 +499,7 @@ function assessWords(allWords, state, ctx) {
   const otherRepo = allWords.slice(0, allWords.length - words.length).some((word) => /^GIT_(DIR|WORK_TREE)=/.test(word));
   switch (program) {
     case "git": return assessGitPush(args, otherRepo ? UNKNOWN_DIR : state.dir, ctx);
-    case "gh": case "glab": return assessForgeCli(program, args);
+    case "gh": case "glab": return assessForgeCli(program, args, ctx.mode);
     case "bash": case "sh": case "zsh": case "dash": return nested(shellCommandString(args), true);
     case "pwsh": case "powershell": return nested(powershellCommandString(args), false);
     case "cmd": return nested(cmdCommandString(args), false);
@@ -505,11 +526,60 @@ function assessSegments(segments, ctx) {
   return null;
 }
 
+// Drops the bodies of bash here-documents (<<EOF, <<-EOF, <<'EOF'): they are data, not commands.
+function stripHeredocs(command) {
+  let out = "";
+  let quote = null;
+  const pending = [];
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < command.length) {
+        out += ch + command[++i];
+        continue;
+      }
+      if (ch === quote) quote = null;
+      out += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+    } else if (command.startsWith("<<", i) && command[i + 2] !== "<") {
+      const heredoc = /^<<(-?)\s*(["']?)([A-Za-z0-9_.-]+)\2/.exec(command.slice(i));
+      if (heredoc) {
+        pending.push({ word: heredoc[3], tabs: heredoc[1] === "-" });
+        out += heredoc[0];
+        i += heredoc[0].length - 1;
+      } else {
+        out += ch;
+      }
+    } else if (ch === "\n" && pending.length > 0) {
+      out += ch;
+      let pos = i + 1;
+      for (const { word, tabs } of pending.splice(0)) {
+        while (pos < command.length) {
+          const newline = command.indexOf("\n", pos);
+          const end = newline === -1 ? command.length : newline;
+          const line = command.slice(pos, end).replace(/\r$/, "");
+          pos = end + 1;
+          if ((tabs ? line.replace(/^\t+/, "") : line) === word) break;
+        }
+      }
+      i = pos - 1;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 // Assesses both splits: the quote-blind one cannot be fooled by quoting it misreads, the
-// shell-like one sees the whole command string of a wrapper such as bash -c.
+// shell-like one sees the whole command string of a wrapper such as bash -c. Ship mode denies
+// rather than asks, so it reads only the shell-like split, without here-document bodies: text in
+// quotes or here-documents that mentions a push must not block a commit.
 function assessText(command, ctx) {
   if (ctx.depth > MAX_DEPTH) return null;
-  for (const segments of [blindSegments(command), shellSegments(command)]) {
+  const splits = ctx.mode === "ship" ? [shellSegments(stripHeredocs(command))] : [blindSegments(command), shellSegments(command)];
+  for (const segments of splits) {
     const reason = assessSegments(segments, ctx);
     if (reason) return reason;
   }
@@ -519,7 +589,17 @@ function assessText(command, ctx) {
 // branchOf(dir) answers the current branch of dir (null = the hook's cwd): a name, "" for a
 // detached HEAD, or null when it cannot be determined. defaultBranchOf(dir, remote) answers the
 // remote's default branch as the repository in dir knows it, or null. shell is "bash" or "powershell".
-export function assessCommand(command, { branchOf = () => null, defaultBranchOf = () => null, shell = "bash" } = {}) {
+export function assessCommand(command, options = {}) {
+  return assess(command, options, "ask");
+}
+
+// What only /flow:ship may do: push a branch (any push but --dry-run) or open a pull or merge
+// request. Returns the reason, or null. shell is "bash" or "powershell".
+export function assessShipAction(command, { shell = "bash" } = {}) {
+  return assess(command, { shell }, "ship");
+}
+
+function assess(command, { branchOf = () => null, defaultBranchOf = () => null, shell = "bash" }, mode) {
   const cache = new Map();
   const cached = (key, answer) => {
     if (!cache.has(key)) cache.set(key, answer());
@@ -527,5 +607,5 @@ export function assessCommand(command, { branchOf = () => null, defaultBranchOf 
   };
   const lookup = (dir) => cached(`branch\0${dir ?? ""}`, () => branchOf(dir));
   const lookupDefault = (dir, remote) => cached(`default\0${dir ?? ""}\0${remote}`, () => defaultBranchOf(dir, remote));
-  return assessText(command, { dir: null, linux: false, subshells: shell !== "powershell", depth: 0, lookup, lookupDefault });
+  return assessText(command, { dir: null, linux: false, subshells: shell !== "powershell", depth: 0, lookup, lookupDefault, mode });
 }

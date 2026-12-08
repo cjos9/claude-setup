@@ -16,7 +16,7 @@ These rules come from the claude-setup template. Personal rules follow in the pr
 - Judge a test run by the command's exit code, never by filtered output.
 - After two failed attempts at the same problem, stop, say what you learned and propose a different approach instead of a third variation.
 - Delegate broad searches and investigations to subagents so the main context stays small.
-- When work is ready for a pull or merge request, point to `/flow:ship`, also when a skill offers its own way to finish the branch (local merge, push, pull request). When you learned something about a project that belongs in its CLAUDE.md, suggest `/revise-claude-md`.
+- When work is ready for a pull or merge request, point to `/flow:ship` and stop there, also when a skill offers its own way to finish the branch (local merge, push, pull request): only `/flow:ship` pushes branches and opens requests. When you learned something about a project that belongs in its CLAUDE.md, suggest `/revise-claude-md`.
 - Prefer CLIs over MCP servers: the forge's CLI (`gh` for GitHub, `glab` for GitLab) and `docker` for containers.
 
 ## Code
