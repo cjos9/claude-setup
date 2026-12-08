@@ -93,7 +93,7 @@ test("ship reviews a branch once and handles every finding in one pass", () => {
 });
 
 test("wsl stays out of the slash menu: Claude loads it when a Linux-only command comes up", () => {
-  const text = skill("wsl");
-  assert.match(text, /^user-invocable: false$/m);
-  assert.doesNotMatch(text, /^disable-model-invocation: true$/m, "Claude must still be able to load it");
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skill("wsl"))?.[1] ?? "";
+  assert.match(frontmatter, /^user-invocable:\s*false\s*$/m);
+  assert.doesNotMatch(frontmatter, /^disable-model-invocation:/m, "Claude must still be able to load it");
 });

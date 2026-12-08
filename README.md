@@ -315,6 +315,6 @@ Changes that are not specific to the team go into upstream first and reach the f
 - **A plugin is missing**: run the installer again; it installs missing plugins and prints the command for any it could not install.
 - **machine.md looks wrong** (for example after installing Docker or WSL, or Docker was not running during the install): run the installer again; it detects the machine on every run.
 - **`/flow:ship` does not find your forge CLI**: run `gh auth status` or `glab auth status --hostname <host>`; after signing in, run the installer again so `machine.md` lists it.
-- **Tests report "Zero tests ran" or `0x800711C7` on Windows**: Smart App Control blocked a fresh DLL. Run them through the `wsl` skill.
+- **Tests report "Zero tests ran" or `0x800711C7` on Windows**: Smart App Control blocked a fresh DLL. Ask Claude to run them in WSL; it loads the `wsl` skill on its own (the skill is not in the `/` menu).
 - **Auto mode keeps blocking a routine action**: add the destination under `/permissions` → Auto mode, or run `/auto-mode-setup`. The entry stays in this machine's `~/.claude/settings.json`; installs keep it and `--pull` leaves it out of your profile. Deploy targets and production hosts of one project belong in that project's `CLAUDE.md`.
 - **The installer stops with "is not valid JSON"**: fix the named file (often a trailing comma after a hand edit) and run it again; nothing was changed.
