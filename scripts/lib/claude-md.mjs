@@ -18,6 +18,15 @@ export function importLine(file, home) {
   return full.toLowerCase().startsWith(`${base.toLowerCase()}/`) ? `@~/${full.slice(base.length + 1)}` : `@${full}`;
 }
 
+// The lines of the example profile's CLAUDE.md that hold a <placeholder> and appear unchanged in a
+// profile's CLAUDE.md, trimmed.
+const PLACEHOLDER = /<[^<>!\n]+>/;
+
+export function unfilledPlaceholders(text, example) {
+  const lines = new Set(text.split(/\r?\n/).map((line) => line.trim()));
+  return example.split(/\r?\n/).map((line) => line.trim()).filter((line) => PLACEHOLDER.test(line) && lines.has(line));
+}
+
 // @-imports end at whitespace, so a file whose path has spaces is imported through a copy.
 export function importTarget(file, stateDir, name) {
   if (!/\s/.test(file)) return file;

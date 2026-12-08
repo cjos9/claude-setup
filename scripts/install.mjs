@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { hasSetupImports, importLine, importTarget, updateManagedBlock } from "./lib/claude-md.mjs";
+import { hasSetupImports, importLine, importTarget, unfilledPlaceholders, updateManagedBlock } from "./lib/claude-md.mjs";
 import {
   detectMachine, forgesLine, machineEnvironmentLine, machineEnvironmentLines, missingToolMessage, onPath, renderMachineMd, toolsLine,
 } from "./lib/machine.mjs";
@@ -17,12 +17,13 @@ import {
   changedKeys, deepEqual, dropStaleListEntries, dropStaleProfileKeys, keepOwnAutoMode, layerSettings, managedLists,
   mergeIntoUser, pullToProfile, replacedValues, resolvePlaceholders, unresolvePlaceholders,
 } from "./lib/settings.mjs";
+import { setupVersion } from "./lib/version.mjs";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARKETPLACE = "claude-setup";
 const FLOW = `flow@${MARKETPLACE}`;
 const KEEP_BACKUPS = 10;
-const INSTALLED = "installed.json"; // the profile, its keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
+const INSTALLED = "installed.json"; // the claude-setup version, the profile, its keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
 // The template's permission lists and plugins as installs put them into settings.json before
 // installed.json recorded them.
 const UNRECORDED_PLUGINS = {
@@ -203,6 +204,17 @@ function claudeMd({ home, claudeDir, stateDir, profile, log }) {
   log("CLAUDE.md imports updated");
 }
 
+// Warns about placeholder lines of the example profile that the profile's CLAUDE.md still holds.
+function checkProfileClaudeMd(profile) {
+  const file = profile && path.join(profile, "CLAUDE.md");
+  if (!file || !fs.existsSync(file)) return;
+  const example = fs.readFileSync(path.join(REPO, "profiles", "example", "CLAUDE.md"), "utf8");
+  const lines = unfilledPlaceholders(fs.readFileSync(file, "utf8"), example);
+  if (lines.length === 0) return;
+  const list = lines.map((line) => `  ${line}`).join("\n");
+  console.warn(`warning: ${file} still has placeholders of the example; fill them in and run the installer again:\n${list}`);
+}
+
 function profileSetup({ profile, stateDir, log }) {
   const script = profile && path.join(profile, "setup.mjs");
   if (!script || !fs.existsSync(script)) return;
@@ -243,6 +255,8 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
     const user = readSettings(settingsFile);
     layers(profile, null);
 
+    const version = setupVersion(REPO);
+    log(`claude-setup ${version ?? "(version unknown: not a git checkout)"}`);
     const backupDir = backup(claudeDir, log);
     const machine = machineFacts(stateDir);
     const { template, profileSettings, machineLines } = layers(profile, machine);
@@ -263,8 +277,9 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
       writeJson(settingsFile, next);
       log(`settings.json updated: ${changed.join(", ")}`);
     }
-    writeJson(path.join(stateDir, INSTALLED), { profile, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
+    writeJson(path.join(stateDir, INSTALLED), { version, profile, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
     claudeMd({ home, claudeDir, stateDir, profile, log });
+    checkProfileClaudeMd(profile);
     profileSetup({ profile, stateDir, log });
     return 0;
   } catch (error) {

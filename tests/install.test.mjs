@@ -189,6 +189,28 @@ test("a failing profile setup.mjs is a warning, not a failure", (t) => {
   assert.match(result.stdout + result.stderr, /setup\.mjs failed \(exit 3\)/);
 });
 
+test("the install reports and records the claude-setup version", (t) => {
+  const box = sandbox(t);
+  const result = box.run([]);
+  assert.equal(result.status, 0, result.stderr);
+  const version = box.json("claude-setup/installed.json").version;
+  assert.ok(version);
+  assert.match(result.stdout, new RegExp(`^claude-setup ${version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+});
+
+test("a profile that kept the example's placeholders gets a warning, a filled-in one does not", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  const unfilled = box.run(["--profile", profile]);
+  assert.equal(unfilled.status, 0, unfilled.stderr);
+  assert.match(unfilled.stderr, /warning: .*CLAUDE\.md still has placeholders of the example/);
+  assert.match(unfilled.stderr, /<language>/);
+  fs.writeFileSync(path.join(profile, "CLAUDE.md"), "# Personal instructions\n\n- Chat with me in English.\n");
+  const filled = box.run([]);
+  assert.equal(filled.status, 0, filled.stderr);
+  assert.doesNotMatch(filled.stderr, /placeholders/);
+});
+
 test("unknown arguments exit with code 2", (t) => {
   const result = sandbox(t).run(["--bogus"]);
   assert.equal(result.status, 2);
