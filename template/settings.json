@@ -4,6 +4,7 @@
     "type": "command",
     "command": "node \"${REPO}/template/statusline.mjs\""
   },
+  "autoCompactWindow": 600000,
   "permissions": {
     "defaultMode": "auto",
     "deny": [
