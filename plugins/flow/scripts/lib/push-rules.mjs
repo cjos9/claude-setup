@@ -58,8 +58,8 @@ const API_RISKY_ENDPOINT = {
 };
 // REST endpoints that open a pull or merge request, per CLI.
 const API_REQUEST_ENDPOINT = {
-  gh: /(^|\/)pulls$/,
-  glab: /(^|\/)merge_requests$/,
+  gh: /(^|\/)pulls\/?$/,
+  glab: /(^|\/)merge_requests\/?$/,
 };
 // Commands that open a pull or merge request, after glab's aliases are resolved.
 const REQUEST_COMMANDS = { gh: { pr: new Set(["create", "new"]) }, glab: { mr: new Set(["create"]) } };
@@ -283,11 +283,6 @@ function assessGitPush(args, dir, ctx) {
     i += GIT_OPTIONS_WITH_VALUE.has(arg) ? 2 : 1;
   }
   if (args[i] !== "push") return null;
-  if (ctx.mode === "ship") {
-    const dryRun = args.slice(i + 1).some((arg) => arg === "--dry-run" || arg === "-n");
-    return dryRun ? null : "git push publishes the branch";
-  }
-
   const flags = [];
   const positionals = [];
   const pushArgs = args.slice(i + 1);
@@ -320,6 +315,9 @@ function assessGitPush(args, dir, ctx) {
     positionals.push(arg);
   }
 
+  if (ctx.mode === "ship") {
+    return flags.includes("--dry-run") || flags.includes("-n") ? null : "git push publishes the branch";
+  }
   const risky = flags.find((flag) => RISKY_PUSH_FLAGS.has(flag));
   if (risky) return `git push ${risky} rewrites, deletes or publishes more than one feature branch`;
   if (autoMerge) return `git push -o ${autoMerge} merges automatically once the pipeline passes, which may deploy`;

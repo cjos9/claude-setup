@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GATE_TTL_MS, closeGate, isGateOpen, openGate } from "../scripts/lib/ship-gate.mjs";
+import { GATE_TTL_MS, closeGate, gateDir, isGateOpen, openGate } from "../scripts/lib/ship-gate.mjs";
 import { removeDir } from "./helpers.mjs";
 
 function tempGateDir(t) {
@@ -53,7 +53,8 @@ test("a gate binds to the first prompt id it sees and closes for any other promp
   openGate("s1", { dir });
   assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "binds to p1");
   assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "stays open for p1");
-  assert.equal(isGateOpen("s1", { dir }), true, "a call without prompt id does not close it");
+  assert.equal(isGateOpen("s1", { dir }), false, "a call without prompt id does not pass a bound gate");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "nor close it");
   assert.equal(isGateOpen("s1", { dir, promptId: "p2" }), false, "a later prompt finds it closed");
   assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), false, "and it stays closed");
 });
@@ -72,4 +73,19 @@ test("opening the gate again unbinds it for the new /flow:ship turn", (t) => {
   isGateOpen("s1", { dir, promptId: "p1" });
   openGate("s1", { dir });
   assert.equal(isGateOpen("s1", { dir, promptId: "p2" }), true);
+});
+
+test("calls from subagents never bind or close the gate", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir });
+  assert.equal(isGateOpen("s1", { dir, promptId: "old", readOnly: true }), false, "an unbound gate stays closed to an agent with a prompt id");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "the main agent still binds it");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1", readOnly: true }), true, "an agent of the same prompt passes");
+  assert.equal(isGateOpen("s1", { dir, promptId: "old", readOnly: true }), false, "an agent of another prompt does not");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "and does not close it");
+});
+
+test("the gate lives under the user's home unless FLOW_SHIP_GATE_DIR says otherwise", () => {
+  assert.equal(gateDir({}), path.join(os.homedir(), ".claude", "claude-setup", "ship-gate"));
+  assert.equal(gateDir({ FLOW_SHIP_GATE_DIR: "x" }), "x");
 });

@@ -154,6 +154,32 @@ test("the gate of an interrupted /flow:ship turn is closed for the next prompt",
   assert.equal(decision(runScript("guard-push.mjs", nextTurn, env).stdout), "deny");
 });
 
+test("the stop hook closes the gate even when the check fails to run", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { env: { ...process.env, ...env } });
+  repo.write(".claude/flow.json", "{ not json");
+  const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1" }, env);
+  assert.equal(stop.status, 0);
+  assert.equal(stop.stdout, "");
+  assert.equal(decision(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout), "deny");
+});
+
+test("a background agent from an earlier turn neither binds nor closes the gate", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { env: { ...process.env, ...env } });
+  const agent = { ...inSession("git status", repo.dir), prompt_id: "prompt-old", agent_id: "agent-1" };
+  assert.equal(runScript("guard-push.mjs", agent, env).stdout, "");
+  const ship = { ...inSession("git push -u origin HEAD", repo.dir), prompt_id: "prompt-ship" };
+  assert.equal(runScript("guard-push.mjs", ship, env).stdout, "");
+  const agentPush = { ...agent, tool_input: { command: "git push" } };
+  assert.equal(decision(runScript("guard-push.mjs", agentPush, env).stdout), "deny");
+  assert.equal(runScript("guard-push.mjs", ship, env).stdout, "", "the gate is still open for the ship turn");
+});
+
 test("ship-gate without a session id reports the gate closed", (t) => {
   const env = gateEnv(t);
   const result = spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "${CLAUDE_SESSION_ID}"], { encoding: "utf8", env: { ...process.env, ...env } });

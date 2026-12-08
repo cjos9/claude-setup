@@ -7,7 +7,12 @@ import { evaluateStop } from "./lib/check.mjs";
 import { closeGate } from "./lib/ship-gate.mjs";
 
 await runHook(async (input) => {
-  const output = await evaluateStop(input);
-  if (!output) closeGate(input.session_id);
-  return output;
+  let output = null;
+  try {
+    output = await evaluateStop(input);
+    return output;
+  } finally {
+    // Also when the check throws: only a block keeps the turn, and with it the gate, going.
+    if (!output) closeGate(input.session_id);
+  }
 });

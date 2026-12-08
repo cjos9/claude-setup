@@ -12,7 +12,7 @@ export const GATE_TTL_MS = 2 * 60 * 60 * 1000;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function gateDir(env = process.env) {
-  return env.FLOW_SHIP_GATE_DIR || path.join(os.tmpdir(), "claude-flow-ship");
+  return env.FLOW_SHIP_GATE_DIR || path.join(os.homedir(), ".claude", "claude-setup", "ship-gate");
 }
 
 // One file per session; null for a missing or malformed session id.
@@ -36,7 +36,9 @@ export function closeGate(sessionId, { dir = gateDir() } = {}) {
 
 // Whether the session's gate is open for the prompt the hook call belongs to. An unbound gate
 // binds to the first prompt id it sees; a later prompt finds it bound to another one and closes it.
-export function isGateOpen(sessionId, { promptId, dir = gateDir(), now = Date.now(), ttlMs = GATE_TTL_MS } = {}) {
+// readOnly (calls from subagents) never binds or closes: such a call passes only a gate already
+// bound to its prompt, or an unbound one when it carries no prompt id.
+export function isGateOpen(sessionId, { promptId, readOnly = false, dir = gateDir(), now = Date.now(), ttlMs = GATE_TTL_MS } = {}) {
   const file = gateFile(sessionId, dir);
   if (!file) return false;
   let gate;
@@ -48,8 +50,11 @@ export function isGateOpen(sessionId, { promptId, dir = gateDir(), now = Date.no
   const age = now - gate?.opened;
   const fresh = typeof gate?.opened === "number" && age >= 0 && age < ttlMs;
   const prompt = typeof promptId === "string" && promptId !== "" ? promptId : null;
-  if (fresh && (gate.prompt === undefined || prompt === null || gate.prompt === prompt)) {
-    if (gate.prompt === undefined && prompt !== null) fs.writeFileSync(file, JSON.stringify({ ...gate, prompt }));
+  const bound = gate?.prompt !== undefined;
+  if (readOnly) return fresh && (bound ? gate.prompt === prompt : prompt === null);
+  if (fresh && bound && prompt === null) return false; // a bound gate opens only for its own prompt
+  if (fresh && (!bound || gate.prompt === prompt)) {
+    if (!bound && prompt !== null) fs.writeFileSync(file, JSON.stringify({ ...gate, prompt }));
     return true;
   }
   fs.rmSync(file, { force: true });

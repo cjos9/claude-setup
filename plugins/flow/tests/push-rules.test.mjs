@@ -488,3 +488,11 @@ test("ship actions in PowerShell", () => {
   assert.ok(assessShipAction("Set-Location C:\r; git push", { shell: "powershell" }));
   assert.ok(assessShipAction("& gh.exe pr create", { shell: "powershell" }));
 });
+
+test("ship actions: only a real dry-run flag exempts a push, and a trailing slash still opens a request", () => {
+  assert.equal(assessShipAction("git push -un origin HEAD"), null);
+  assert.ok(assessShipAction("git push -o -n origin feat/x"), "-n as a push option value");
+  assert.ok(assessShipAction("git push --push-option -n origin feat/x"), "-n as a push option value");
+  assert.ok(assessShipAction("gh api -X POST repos/o/r/pulls/"));
+  assert.ok(assessShipAction("glab api -X POST projects/1/merge_requests/"));
+});

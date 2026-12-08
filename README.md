@@ -151,7 +151,7 @@ Claude creates a branch (`feat/…`, `fix/…`, `chore/…`) and implements the 
 While Claude works, the setup protects you:
 
 - **Stop check**: when relevant files changed on the branch, committed or not, Claude cannot end its turn while `.claude/flow.json`'s `check` fails. It fixes the build or tells you why the failure is unrelated.
-- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes, auto-merges and merges ask you first, also in auto mode. Approve only if you intend exactly that. Any other push and opening a pull or merge request are denied outside `/flow:ship`. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
+- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes, auto-merges and merges ask you first, also in auto mode. Approve only if you intend exactly that. Outside `/flow:ship`, any other push and opening a pull or merge request through `git`, `gh` or `glab` in Bash or PowerShell are denied. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
 - **Notifications**: when Claude waits for you, a desktop notification appears.
 
 Your job in this step: answer questions, approve or reject prompts, and look at intermediate results when Claude reports them.
@@ -173,7 +173,7 @@ Claude asks one question at a time and implements test-first: each behaviour get
 - **Inline**: Claude implements every task itself and one fresh reviewer checks the whole branch at the end. Cheaper and faster.
 - **Subagent-driven**: a fresh subagent implements each task and a fresh reviewer checks it before the next one. Most thorough, most expensive.
 
-When the branch is done, Claude points you to `/flow:ship` instead of merging or opening the request itself. Outside `/flow:ship` the guard denies Claude every push and every new pull or merge request.
+When the branch is done, Claude points you to `/flow:ship` instead of merging or opening the request itself. Outside `/flow:ship` the guard denies Claude pushes and new pull or merge requests through `git`, `gh` or `glab`.
 
 ### Step 5: Ship the branch
 
