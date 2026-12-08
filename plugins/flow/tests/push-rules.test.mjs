@@ -524,3 +524,18 @@ test("ship actions: an abbreviated --dry-run is a dry run", () => {
   assert.equal(assessShipAction("git push --dry"), null);
   assert.equal(assessShipAction("git push --dr origin HEAD"), null);
 });
+
+test("marking a request ready or draft and rewriting its description are no ship actions and never ask", () => {
+  for (const command of [
+    "gh pr ready",
+    "gh pr ready 7",
+    "gh pr ready --undo",
+    "gh pr edit 7 --body-file body.md",
+    "glab mr update --ready",
+    "glab mr update 7 --draft",
+    `glab mr update 7 --description "$(cat body.md)"`,
+  ]) {
+    assert.equal(assessShipAction(command), null, command);
+    assert.equal(assessCommand(command, on("feat/x")), null, command);
+  }
+});
