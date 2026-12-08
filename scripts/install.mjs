@@ -205,11 +205,16 @@ function claudeMd({ home, claudeDir, stateDir, profile, log }) {
 }
 
 // Warns about placeholder lines of the example profile that the profile's CLAUDE.md still holds.
+// Best effort: a file it cannot read skips the check.
 function checkProfileClaudeMd(profile) {
   const file = profile && path.join(profile, "CLAUDE.md");
-  if (!file || !fs.existsSync(file)) return;
-  const example = fs.readFileSync(path.join(REPO, "profiles", "example", "CLAUDE.md"), "utf8");
-  const lines = unfilledPlaceholders(fs.readFileSync(file, "utf8"), example);
+  let lines;
+  try {
+    const example = fs.readFileSync(path.join(REPO, "profiles", "example", "CLAUDE.md"), "utf8");
+    lines = unfilledPlaceholders(fs.readFileSync(file, "utf8"), example);
+  } catch {
+    return;
+  }
   if (lines.length === 0) return;
   const list = lines.map((line) => `  ${line}`).join("\n");
   console.warn(`warning: ${file} still has placeholders of the example; fill them in and run the installer again:\n${list}`);
@@ -233,6 +238,8 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
     for (const tool of ["git", ...(args.plugins ? ["claude"] : [])]) {
       if (!onPath(tool)) throw new UserError(missingToolMessage(tool));
     }
+    const version = setupVersion(REPO);
+    log(`claude-setup ${version ?? "(version unknown)"}`);
     const claudeDir = path.join(home, ".claude");
     const stateDir = path.join(claudeDir, "claude-setup");
     const configFile = path.join(stateDir, "config.json");
@@ -255,8 +262,6 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
     const user = readSettings(settingsFile);
     layers(profile, null);
 
-    const version = setupVersion(REPO);
-    log(`claude-setup ${version ?? "(version unknown: not a git checkout)"}`);
     const backupDir = backup(claudeDir, log);
     const machine = machineFacts(stateDir);
     const { template, profileSettings, machineLines } = layers(profile, machine);

@@ -286,17 +286,18 @@ Releases are git tags `vMAJOR.MINOR.PATCH` on `main`, each with release notes on
 
 | Task | Command |
 | --- | --- |
-| See which version is installed | The installer's first line, for example `claude-setup v1.2.0`, `claude-setup v1.2.0-3-gabc1234` (three commits past v1.2.0) or with `-dirty` (uncommitted changes); also `version` in `~/.claude/claude-setup/installed.json` |
-| List the releases | `git fetch --tags && git tag --list "v*" --sort=-v:refname` |
-| Use a release | `git fetch --tags && git checkout v1.2.0`, then run the installer and restart Claude Code |
-| Follow the newest state | `git switch main && git pull`, then run the installer and restart Claude Code |
+| See which version is installed | The first line of every installer run (also `--pull`), for example `claude-setup v1.2.0`, `claude-setup v1.2.0-3-gabc1234` (three commits past v1.2.0) or with `-dirty` (uncommitted changes); also `version` in `~/.claude/claude-setup/installed.json` |
+| List the releases | `git fetch --tags`, then `git tag --list "v*" --sort=-v:refname` |
+| Use a release | `git fetch --tags`, then `git checkout v1.2.0`; run the installer and restart Claude Code |
+| Follow the newest state | `git switch main`, then `git pull`; run the installer and restart Claude Code |
 
-The installer installs the `flow` plugin from the checked-out commit, so plugin and settings always come from the same version.
+The installer installs the `flow` plugin from the checked-out commit.
 
 To publish a release, the maintainer tags a commit on `main` after its pull request is merged and creates the release with generated notes:
 
 ```bash
-git switch main && git pull
+git switch main
+git pull
 git tag -a v1.2.0 -m "v1.2.0"
 git push origin v1.2.0
 gh release create v1.2.0 --generate-notes      # GitLab: glab release create v1.2.0

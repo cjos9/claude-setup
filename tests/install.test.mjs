@@ -211,6 +211,25 @@ test("a profile that kept the example's placeholders gets a warning, a filled-in
   assert.doesNotMatch(filled.stderr, /placeholders/);
 });
 
+test("--pull also reports the claude-setup version", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  assert.equal(box.run(["--profile", profile]).status, 0);
+  const result = box.run(["--pull"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout.split("\n")[0], /^claude-setup \S/);
+});
+
+test("a profile CLAUDE.md the placeholder check cannot read does not stop the install", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  fs.rmSync(path.join(profile, "CLAUDE.md"));
+  fs.mkdirSync(path.join(profile, "CLAUDE.md"));
+  const result = box.run(["--profile", profile]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Profile setup\.mjs done/);
+});
+
 test("unknown arguments exit with code 2", (t) => {
   const result = sandbox(t).run(["--bogus"]);
   assert.equal(result.status, 2);
