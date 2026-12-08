@@ -1,6 +1,7 @@
 ---
 name: wsl
 description: Windows only - run commands that need Linux on a Windows machine whose Docker or Python lives in WSL - Docker or Testcontainers integration tests, Python tooling (uv, pytest, ruff, mypy), or .NET tests that Smart App Control blocks with 0x800711C7 or "Zero tests ran". Use whenever such a test or command is needed on Windows.
+user-invocable: false
 ---
 
 # Running things in WSL
