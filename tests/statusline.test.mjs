@@ -21,7 +21,11 @@ test("run as a script, it prints the status line", () => {
   assert.match(result.stdout, /7d .*10%/);
 });
 
-const render = (data) => spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(data), encoding: "utf8" }).stdout;
+const render = (data) => {
+  const result = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(data), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+};
 
 test("context usage shows the auto-compact progress and the tokens in context, not the full window", () => {
   const out = render({ context_window: { used_percentage: 60, total_input_tokens: 360000, context_window_size: 1000000 } });

@@ -69,8 +69,9 @@ function gitBranch(cwd) {
 
 function contextPart(context) {
   if (context?.used_percentage == null) return `${DIM}${"░".repeat(BAR_WIDTH)} –${RESET}`;
-  // used_percentage counts against the auto-compact window, which the input does not name;
-  // the detail therefore shows only the tokens in context, not a maximum.
+  // used_percentage counts against the auto-compact window when auto-compact is on, else against
+  // context_window_size; the input names neither case, so the detail shows only the tokens in context.
+  // Zero tokens (right after /compact) show no detail.
   const percent = context.used_percentage;
   const usage = context.current_usage;
   const used = context.total_input_tokens
