@@ -20,3 +20,17 @@ test("run as a script, it prints the status line", () => {
   assert.match(result.stdout, /Opus/);
   assert.match(result.stdout, /7d .*10%/);
 });
+
+const render = (data) => spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(data), encoding: "utf8" }).stdout;
+
+test("context usage shows the auto-compact progress and the tokens in context, not the full window", () => {
+  const out = render({ context_window: { used_percentage: 60, total_input_tokens: 240000, context_window_size: 1000000 } });
+  assert.match(out, /60%/);
+  assert.match(out, /\(240k\)/);
+  assert.doesNotMatch(out, /1M/, "used_percentage counts against the auto-compact window, so 1M would not match it");
+});
+
+test("context tokens fall back to current_usage when total_input_tokens is missing", () => {
+  const usage = { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 7000 };
+  assert.match(render({ context_window: { used_percentage: 5, current_usage: usage } }), /\(10k\)/);
+});

@@ -69,15 +69,13 @@ function gitBranch(cwd) {
 
 function contextPart(context) {
   if (context?.used_percentage == null) return `${DIM}${"░".repeat(BAR_WIDTH)} –${RESET}`;
+  // used_percentage counts against the auto-compact window, which the input does not name;
+  // the detail therefore shows only the tokens in context, not a maximum.
   const percent = context.used_percentage;
   const usage = context.current_usage;
-  // Same input-only formula Claude Code uses for used_percentage.
-  const used = usage
-    ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)
-    : null;
-  const detail = used != null && context.context_window_size
-    ? ` ${DIM}(${tokens(used)}/${tokens(context.context_window_size)})${RESET}`
-    : "";
+  const used = context.total_input_tokens
+    ?? (usage ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) : null);
+  const detail = used ? ` ${DIM}(${tokens(used)})${RESET}` : "";
   return `${colorFor(percent)}${bar(percent)} ${Math.round(percent)}%${RESET}${detail}`;
 }
 
