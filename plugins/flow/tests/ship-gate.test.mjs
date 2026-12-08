@@ -79,6 +79,7 @@ test("calls from subagents never bind or close the gate", (t) => {
   const dir = tempGateDir(t);
   openGate("s1", { dir });
   assert.equal(isGateOpen("s1", { dir, promptId: "old", readOnly: true }), false, "an unbound gate stays closed to an agent with a prompt id");
+  assert.equal(isGateOpen("s1", { dir, readOnly: true }), false, "and to an agent without one");
   assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "the main agent still binds it");
   assert.equal(isGateOpen("s1", { dir, promptId: "p1", readOnly: true }), true, "an agent of the same prompt passes");
   assert.equal(isGateOpen("s1", { dir, promptId: "old", readOnly: true }), false, "an agent of another prompt does not");
@@ -88,4 +89,12 @@ test("calls from subagents never bind or close the gate", (t) => {
 test("the gate lives under the user's home unless FLOW_SHIP_GATE_DIR says otherwise", () => {
   assert.equal(gateDir({}), path.join(os.homedir(), ".claude", "claude-setup", "ship-gate"));
   assert.equal(gateDir({ FLOW_SHIP_GATE_DIR: "x" }), "x");
+});
+
+test("binding the gate leaves no temporary file behind", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir });
+  isGateOpen("s1", { dir, promptId: "p1" });
+  assert.deepEqual(fs.readdirSync(dir), ["s1.json"]);
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true);
 });

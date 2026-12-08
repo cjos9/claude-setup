@@ -316,7 +316,8 @@ function assessGitPush(args, dir, ctx) {
   }
 
   if (ctx.mode === "ship") {
-    return flags.includes("--dry-run") || flags.includes("-n") ? null : "git push publishes the branch";
+    const dryRun = flags.some((flag) => flag === "-n" || (flag.length >= 4 && "--dry-run".startsWith(flag.split("=")[0])));
+    return dryRun ? null : "git push publishes the branch";
   }
   const risky = flags.find((flag) => RISKY_PUSH_FLAGS.has(flag));
   if (risky) return `git push ${risky} rewrites, deletes or publishes more than one feature branch`;
@@ -360,6 +361,7 @@ function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges o
     else if (arg === "-X" || arg === "--method") method = args[++i];
     else if (API_FIELD_FLAGS.has(arg)) { hasFields = true; i++; }
     else if (/^(-f|-F|--field|--raw-field|--input|--form)=/.test(arg)) hasFields = true;
+    else if (/^-[fF]./.test(arg)) hasFields = true; // -ftitle=x: the value glued to the short flag
     else if (!arg.startsWith("-")) words.push(arg);
   }
   const verb = (method ?? (hasFields ? "POST" : "GET")).toUpperCase();
@@ -524,11 +526,60 @@ function assessSegments(segments, ctx) {
   return null;
 }
 
+// Drops the bodies of bash here-documents (<<EOF, <<-EOF, <<'EOF'): they are data, not commands.
+function stripHeredocs(command) {
+  let out = "";
+  let quote = null;
+  const pending = [];
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < command.length) {
+        out += ch + command[++i];
+        continue;
+      }
+      if (ch === quote) quote = null;
+      out += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+    } else if (command.startsWith("<<", i) && command[i + 2] !== "<") {
+      const heredoc = /^<<(-?)\s*(["']?)([A-Za-z0-9_.-]+)\2/.exec(command.slice(i));
+      if (heredoc) {
+        pending.push({ word: heredoc[3], tabs: heredoc[1] === "-" });
+        out += heredoc[0];
+        i += heredoc[0].length - 1;
+      } else {
+        out += ch;
+      }
+    } else if (ch === "\n" && pending.length > 0) {
+      out += ch;
+      let pos = i + 1;
+      for (const { word, tabs } of pending.splice(0)) {
+        while (pos < command.length) {
+          const newline = command.indexOf("\n", pos);
+          const end = newline === -1 ? command.length : newline;
+          const line = command.slice(pos, end).replace(/\r$/, "");
+          pos = end + 1;
+          if ((tabs ? line.replace(/^\t+/, "") : line) === word) break;
+        }
+      }
+      i = pos - 1;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 // Assesses both splits: the quote-blind one cannot be fooled by quoting it misreads, the
-// shell-like one sees the whole command string of a wrapper such as bash -c.
+// shell-like one sees the whole command string of a wrapper such as bash -c. Ship mode denies
+// rather than asks, so it reads only the shell-like split, without here-document bodies: text in
+// quotes or here-documents that mentions a push must not block a commit.
 function assessText(command, ctx) {
   if (ctx.depth > MAX_DEPTH) return null;
-  for (const segments of [blindSegments(command), shellSegments(command)]) {
+  const splits = ctx.mode === "ship" ? [shellSegments(stripHeredocs(command))] : [blindSegments(command), shellSegments(command)];
+  for (const segments of splits) {
     const reason = assessSegments(segments, ctx);
     if (reason) return reason;
   }

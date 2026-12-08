@@ -15,6 +15,13 @@ export function gateDir(env = process.env) {
   return env.FLOW_SHIP_GATE_DIR || path.join(os.homedir(), ".claude", "claude-setup", "ship-gate");
 }
 
+// Writes through a temporary file and a rename, so a parallel hook call never reads half a gate.
+function writeGate(file, gate) {
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(gate));
+  fs.renameSync(temp, file);
+}
+
 // One file per session; null for a missing or malformed session id.
 function gateFile(sessionId, dir) {
   if (typeof sessionId !== "string" || !SAFE_ID.test(sessionId)) return null;
@@ -25,7 +32,7 @@ export function openGate(sessionId, { dir = gateDir(), now = Date.now() } = {}) 
   const file = gateFile(sessionId, dir);
   if (!file) return false;
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ opened: now }));
+  writeGate(file, { opened: now });
   return true;
 }
 
@@ -37,7 +44,7 @@ export function closeGate(sessionId, { dir = gateDir() } = {}) {
 // Whether the session's gate is open for the prompt the hook call belongs to. An unbound gate
 // binds to the first prompt id it sees; a later prompt finds it bound to another one and closes it.
 // readOnly (calls from subagents) never binds or closes: such a call passes only a gate already
-// bound to its prompt, or an unbound one when it carries no prompt id.
+// bound to its prompt.
 export function isGateOpen(sessionId, { promptId, readOnly = false, dir = gateDir(), now = Date.now(), ttlMs = GATE_TTL_MS } = {}) {
   const file = gateFile(sessionId, dir);
   if (!file) return false;
@@ -51,10 +58,10 @@ export function isGateOpen(sessionId, { promptId, readOnly = false, dir = gateDi
   const fresh = typeof gate?.opened === "number" && age >= 0 && age < ttlMs;
   const prompt = typeof promptId === "string" && promptId !== "" ? promptId : null;
   const bound = gate?.prompt !== undefined;
-  if (readOnly) return fresh && (bound ? gate.prompt === prompt : prompt === null);
+  if (readOnly) return fresh && bound && gate.prompt === prompt;
   if (fresh && bound && prompt === null) return false; // a bound gate opens only for its own prompt
   if (fresh && (!bound || gate.prompt === prompt)) {
-    if (!bound && prompt !== null) fs.writeFileSync(file, JSON.stringify({ ...gate, prompt }));
+    if (!bound && prompt !== null) writeGate(file, { ...gate, prompt });
     return true;
   }
   fs.rmSync(file, { force: true });

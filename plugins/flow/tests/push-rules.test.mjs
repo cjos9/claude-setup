@@ -496,3 +496,31 @@ test("ship actions: only a real dry-run flag exempts a push, and a trailing slas
   assert.ok(assessShipAction("gh api -X POST repos/o/r/pulls/"));
   assert.ok(assessShipAction("glab api -X POST projects/1/merge_requests/"));
 });
+
+test("ship actions: quoted text and here-document bodies are data, not commands", () => {
+  for (const command of [
+    `git commit -m "docs: mention; git push later"`,
+    "git commit -F - <<'EOF'\nfeat: x\n\ngh pr create is denied outside ship\nEOF",
+    "cat <<EOF > notes.md\ngit push\nEOF\n",
+    "cat <<-EOF > notes.md\n\tgit push\n\tEOF\ngit status",
+  ]) {
+    assert.equal(assessShipAction(command), null, command);
+  }
+  for (const command of [
+    "cat <<EOF > notes.md\ntext\nEOF\ngit push",
+    `echo "a << b"; git push`,
+    "bash -c 'git status; git push'",
+  ]) {
+    assert.ok(assessShipAction(command), command);
+  }
+});
+
+test("api fields glued to their flag still count as fields", () => {
+  assert.ok(assessShipAction("gh api repos/o/r/pulls -ftitle=x -fhead=b -fbase=main"));
+  assert.ok(assessCommand("gh api repos/o/r/pulls/1/merge -Fmerge_method=squash"));
+});
+
+test("ship actions: an abbreviated --dry-run is a dry run", () => {
+  assert.equal(assessShipAction("git push --dry"), null);
+  assert.equal(assessShipAction("git push --dr origin HEAD"), null);
+});
