@@ -17,7 +17,7 @@ The setup has up to four layers. The installer merges them into `~/.claude/setti
 
 | Layer | Where | What it holds |
 | --- | --- | --- |
-| Template | `template/`, `plugins/flow/` | Settings for everyone (auto mode, deny rules for secrets, status line, plugins), working rules in `template/CLAUDE.md`, the `flow` plugin |
+| Template | `template/`, `plugins/flow/` | Settings for everyone (auto mode, deny rules for secrets, status line, a 600k-token auto-compact window (capped at the model's context window), plugins), working rules in `template/CLAUDE.md`, the `flow` plugin |
 | Team (optional) | `team/` in a team's fork of this repository | Rules for everyone in the team: conventions, extra plugins, permission rules, trusted infrastructure (see [The team layer](#the-team-layer)) |
 | Profile | A folder of your own outside this repository, started from `profiles/example/` | Your own values: model, effort, extra plugins, your language and working rules |
 | Machine | `~/.claude/claude-setup/` | Generated on every install: OS, where Docker and Python run (host or WSL), Smart App Control, signed-in forge CLIs |

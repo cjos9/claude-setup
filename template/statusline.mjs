@@ -37,7 +37,7 @@ function bar(percent) {
 }
 
 function tokens(count) {
-  if (count >= 1_000_000) return `${Number((count / 1_000_000).toFixed(count % 1_000_000 === 0 ? 0 : 1))}M`;
+  if (count >= 999_500) return `${Number((count / 1_000_000).toFixed(count % 1_000_000 === 0 ? 0 : 1))}M`;
   if (count >= 1_000) return `${Math.round(count / 1_000)}k`;
   return String(count);
 }
@@ -69,15 +69,16 @@ function gitBranch(cwd) {
 
 function contextPart(context) {
   if (context?.used_percentage == null) return `${DIM}${"░".repeat(BAR_WIDTH)} –${RESET}`;
+  // used_percentage counts against the auto-compact window when auto-compact is on, else against
+  // context_window_size; the input names neither case, so the detail shows only the tokens in context.
+  // current_usage wins when present: it is null or zero right after /compact, which counts as an
+  // empty context and shows no detail.
   const percent = context.used_percentage;
   const usage = context.current_usage;
-  // Same input-only formula Claude Code uses for used_percentage.
-  const used = usage
-    ? (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)
-    : null;
-  const detail = used != null && context.context_window_size
-    ? ` ${DIM}(${tokens(used)}/${tokens(context.context_window_size)})${RESET}`
-    : "";
+  const used = "current_usage" in context
+    ? (usage?.input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0)
+    : context.total_input_tokens;
+  const detail = used ? ` ${DIM}(${tokens(used)})${RESET}` : "";
   return `${colorFor(percent)}${bar(percent)} ${Math.round(percent)}%${RESET}${detail}`;
 }
 
