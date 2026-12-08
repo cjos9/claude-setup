@@ -1,11 +1,15 @@
 // The ship gate: open while /flow:ship runs in a session. guard-push lets Claude push branches and
 // open pull or merge requests only while the session's gate is open. /flow:ship opens it when the
-// user invokes the skill; the Stop hook closes it when the turn ends; an old gate expires.
+// user invokes the skill. The first hook call that sees the gate binds it to its prompt id, so it
+// stays open for that turn only, also when the turn ends by an interrupt. Without a prompt id
+// the Stop hook closes it when the turn ends. An old gate expires either way.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 export const GATE_TTL_MS = 2 * 60 * 60 * 1000;
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function gateDir(env = process.env) {
   return env.FLOW_SHIP_GATE_DIR || path.join(os.tmpdir(), "claude-flow-ship");
@@ -13,7 +17,7 @@ export function gateDir(env = process.env) {
 
 // One file per session; null for a missing or malformed session id.
 function gateFile(sessionId, dir) {
-  if (typeof sessionId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return null;
+  if (typeof sessionId !== "string" || !SAFE_ID.test(sessionId)) return null;
   return path.join(dir, `${sessionId}.json`);
 }
 
@@ -30,16 +34,24 @@ export function closeGate(sessionId, { dir = gateDir() } = {}) {
   if (file) fs.rmSync(file, { force: true });
 }
 
-export function isGateOpen(sessionId, { dir = gateDir(), now = Date.now(), ttlMs = GATE_TTL_MS } = {}) {
+// Whether the session's gate is open for the prompt the hook call belongs to. An unbound gate
+// binds to the first prompt id it sees; a later prompt finds it bound to another one and closes it.
+export function isGateOpen(sessionId, { promptId, dir = gateDir(), now = Date.now(), ttlMs = GATE_TTL_MS } = {}) {
   const file = gateFile(sessionId, dir);
   if (!file) return false;
-  let opened;
+  let gate;
   try {
-    opened = JSON.parse(fs.readFileSync(file, "utf8")).opened;
+    gate = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
     return false;
   }
-  if (typeof opened === "number" && now - opened >= 0 && now - opened < ttlMs) return true;
+  const age = now - gate?.opened;
+  const fresh = typeof gate?.opened === "number" && age >= 0 && age < ttlMs;
+  const prompt = typeof promptId === "string" && promptId !== "" ? promptId : null;
+  if (fresh && (gate.prompt === undefined || prompt === null || gate.prompt === prompt)) {
+    if (gate.prompt === undefined && prompt !== null) fs.writeFileSync(file, JSON.stringify({ ...gate, prompt }));
+    return true;
+  }
   fs.rmSync(file, { force: true });
   return false;
 }

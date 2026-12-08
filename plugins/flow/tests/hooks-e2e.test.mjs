@@ -142,6 +142,18 @@ test("the gate stays open while the stop hook keeps Claude working", (t) => {
   assert.equal(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout, "");
 });
 
+test("the gate of an interrupted /flow:ship turn is closed for the next prompt", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "session-1"], { env: { ...process.env, ...env } });
+  const shipTurn = { ...inSession("node forge.mjs", repo.dir), prompt_id: "prompt-ship" };
+  assert.equal(runScript("guard-push.mjs", shipTurn, env).stdout, "", "the first shell call binds the gate");
+  assert.equal(runScript("guard-push.mjs", { ...shipTurn, tool_input: { command: "git push -u origin HEAD" } }, env).stdout, "");
+  const nextTurn = { ...inSession("git push", repo.dir), prompt_id: "prompt-next" };
+  assert.equal(decision(runScript("guard-push.mjs", nextTurn, env).stdout), "deny");
+});
+
 test("ship-gate without a session id reports the gate closed", (t) => {
   const env = gateEnv(t);
   const result = spawnSync(process.execPath, [path.join(SCRIPTS, "ship-gate.mjs"), "open", "${CLAUDE_SESSION_ID}"], { encoding: "utf8", env: { ...process.env, ...env } });

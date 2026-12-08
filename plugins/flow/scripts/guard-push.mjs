@@ -51,8 +51,9 @@ await runHook(async (input) => {
     shell,
   });
   if (reason) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
-  // Without a session id the gate cannot be known: fail open.
-  if (typeof input.session_id !== "string" || isGateOpen(input.session_id)) return null;
+  // Without a session id the gate cannot be known: fail open. Every shell call checks the gate, so
+  // the first one of the /flow:ship turn binds it to that turn's prompt id.
+  if (typeof input.session_id !== "string" || isGateOpen(input.session_id, { promptId: input.prompt_id })) return null;
   const shipAction = assessShipAction(command, { shell });
   if (!shipAction) return null;
   return preToolUseDecision(

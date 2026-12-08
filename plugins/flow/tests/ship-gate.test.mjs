@@ -47,3 +47,29 @@ test("missing or malformed session ids never open a gate or leave the gate folde
   }
   assert.deepEqual(fs.readdirSync(dir), []);
 });
+
+test("a gate binds to the first prompt id it sees and closes for any other prompt", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir });
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "binds to p1");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true, "stays open for p1");
+  assert.equal(isGateOpen("s1", { dir }), true, "a call without prompt id does not close it");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p2" }), false, "a later prompt finds it closed");
+  assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), false, "and it stays closed");
+});
+
+test("without prompt ids the gate stays open until it is closed or expires", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir });
+  assert.equal(isGateOpen("s1", { dir }), true);
+  assert.equal(isGateOpen("s1", { dir, promptId: "" }), true);
+  assert.equal(isGateOpen("s1", { dir }), true);
+});
+
+test("opening the gate again unbinds it for the new /flow:ship turn", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir });
+  isGateOpen("s1", { dir, promptId: "p1" });
+  openGate("s1", { dir });
+  assert.equal(isGateOpen("s1", { dir, promptId: "p2" }), true);
+});
