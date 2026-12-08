@@ -1,99 +1,137 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { reviewState } from "../scripts/lib/review-state.mjs";
-import { SCRIPTS, tempRepo } from "./helpers.mjs";
+import { recordReview, reviewState } from "../scripts/lib/review-state.mjs";
+import { SCRIPTS, removeDir, tempRepo } from "./helpers.mjs";
 
-const GITHUB = { remote: "origin", kind: "github", cli: "gh", defaultBranch: "main" };
-const GITLAB = { remote: "origin", kind: "gitlab", cli: "glab", defaultBranch: "main" };
-const NO_CLI = { remote: "origin", kind: "gitlab", cli: null, defaultBranch: "main" };
+const FORGE = { remote: "origin", defaultBranch: "main" };
 
-// A fake runner for git, gh and glab; every call is recorded as one line.
-function fakeRun({ branch = "feat/x", remoteRef = true, gh, glab } = {}) {
-  const calls = [];
-  const run = (file, args) => {
-    const line = [file, ...args].join(" ");
-    calls.push(line);
-    if (file === "git" && args.includes("--show-current")) return { ok: true, stdout: `${branch}\n` };
-    if (file === "git" && args.includes("fetch")) return { ok: true, stdout: "" };
-    if (file === "git" && args.includes("rev-parse")) return { ok: remoteRef, stdout: remoteRef ? "abc\n" : "" };
-    if (file === "gh") return gh ?? { ok: false, stdout: "" };
-    if (file === "glab") return glab ?? { ok: false, stdout: "" };
-    return { ok: false, stdout: "" };
-  };
-  return { run, calls };
+// A repository on feat/x with a bare repository as origin; main is pushed, feat/x has one commit.
+function shippedRepo() {
+  const repo = tempRepo();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), "flow-remote-"));
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  repo.git("remote", "add", "origin", bare);
+  repo.git("push", "-q", "origin", "main");
+  repo.git("switch", "-q", "-c", "feat/x");
+  repo.write("a.txt", "a\n");
+  repo.git("add", ".");
+  repo.git("commit", "-q", "-m", "feat: a");
+  const push = () => repo.git("push", "-q", "-u", "origin", "feat/x");
+  return { ...repo, push, cleanup: () => { repo.cleanup(); removeDir(bare); } };
 }
 
-const ghPr = (fields) => ({ ok: true, stdout: JSON.stringify([{ url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, ...fields }]) });
-const glabMr = (fields) => ({ ok: true, stdout: JSON.stringify([{ web_url: "https://gitlab.com/g/r/-/merge_requests/7", state: "opened", draft: false, ...fields }]) });
+const state = (repo) => reviewState(repo.dir, { forge: FORGE });
 
-test("a branch without a request gets the full review", () => {
-  const { run } = fakeRun({ remoteRef: false });
-  assert.deepEqual(reviewState("/repo", { run, forge: GITHUB }), {
-    mode: "full",
-    request: null,
-    since: null,
-    reason: "no open request for the branch",
-  });
-});
-
-test("a draft request gets the full review: its report is pending or was lost", () => {
-  const { run } = fakeRun({ gh: ghPr({ isDraft: true }) });
-  const state = reviewState("/repo", { run, forge: GITHUB });
-  assert.equal(state.mode, "full");
-  assert.deepEqual(state.request, { url: "https://github.com/o/r/pull/7", draft: true });
-});
-
-test("a ready request counts as reviewed: later ships check only what is new since the last push", () => {
-  const { run, calls } = fakeRun({ gh: ghPr() });
-  const state = reviewState("/repo", { run, forge: GITHUB });
-  assert.equal(state.mode, "incremental");
-  assert.equal(state.since, "origin/feat/x");
-  assert.deepEqual(state.request, { url: "https://github.com/o/r/pull/7", draft: false });
-  assert.ok(calls.includes("git -C /repo fetch --prune --quiet origin"), "stale remote-tracking refs are pruned first");
-  assert.ok(calls.includes("gh pr list --head feat/x --state open --json url,state,isDraft"), calls.join("\n"));
-});
-
-test("a ready request whose remote branch is gone is checked against the base branch", () => {
-  const { run } = fakeRun({ remoteRef: false, gh: ghPr() });
-  assert.equal(reviewState("/repo", { run, forge: GITHUB }).since, "origin/main");
-});
-
-test("closed and merged requests, and failing lookups, count as no request", () => {
-  for (const gh of [ghPr({ state: "CLOSED" }), ghPr({ state: "MERGED" }), { ok: true, stdout: "[]" }, { ok: true, stdout: "{}" }, { ok: false, stdout: "" }, { ok: true, stdout: "not json" }]) {
-    const { run } = fakeRun({ gh });
-    assert.equal(reviewState("/repo", { run, forge: GITHUB }).mode, "full", gh.stdout);
+test("a branch without a review record gets the full review against the remote's base branch", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    assert.deepEqual(state(repo), {
+      mode: "full",
+      base: "origin/main",
+      since: null,
+      rebased: false,
+      reason: "no full review recorded for the branch on this machine",
+    });
+  } finally {
+    repo.cleanup();
   }
 });
 
-test("GitLab merge requests answer through glab, drafts included", () => {
-  const ready = fakeRun({ glab: glabMr() });
-  const state = reviewState("/repo", { run: ready.run, forge: GITLAB });
-  assert.equal(state.mode, "incremental");
-  assert.deepEqual(state.request, { url: "https://gitlab.com/g/r/-/merge_requests/7", draft: false });
-  assert.ok(ready.calls.includes("glab mr list --source-branch feat/x --output json"), ready.calls.join("\n"));
-  assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ draft: true }) }).run, forge: GITLAB }).mode, "full");
-  assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ draft: undefined, work_in_progress: true }) }).run, forge: GITLAB }).mode, "full");
-  assert.equal(reviewState("/repo", { run: fakeRun({ glab: glabMr({ state: "merged" }) }).run, forge: GITLAB }).mode, "full");
+test("a pending review gets the full review again: its report was lost", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    recordReview(repo.dir, "pending");
+    assert.equal(state(repo).mode, "full");
+    assert.match(state(repo).reason, /pending or was lost/);
+  } finally {
+    repo.cleanup();
+  }
 });
 
-test("without a CLI, a branch on the remote counts as reviewed", () => {
-  assert.equal(reviewState("/repo", { run: fakeRun({ remoteRef: true }).run, forge: NO_CLI }).mode, "incremental");
-  assert.equal(reviewState("/repo", { run: fakeRun({ remoteRef: false }).run, forge: NO_CLI }).mode, "full");
+test("a done review checks only what is new since the last push", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    recordReview(repo.dir, "done");
+    repo.write("b.txt", "b\n");
+    repo.git("add", ".");
+    repo.git("commit", "-q", "-m", "fix: b");
+    assert.deepEqual(state(repo), { mode: "incremental", base: "origin/main", since: "origin/feat/x", rebased: false, reason: "the full review is done" });
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("a done review of a branch that is not on the remote gets the full review", () => {
+  const repo = shippedRepo();
+  try {
+    recordReview(repo.dir, "done");
+    assert.equal(state(repo).mode, "full");
+    assert.match(state(repo).reason, /not on the remote/);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("rewritten history since the last push is reported as rebased", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    recordReview(repo.dir, "done");
+    repo.git("commit", "-q", "--amend", "-m", "feat: a, reworded");
+    assert.equal(state(repo).rebased, true);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("only a draft that ship opened is marked ready, once, and only after the review is done", () => {
+  const repo = shippedRepo();
+  try {
+    assert.deepEqual(recordReview(repo.dir, "pending", { draft: true }), { branch: "feat/x", review: "pending", draft: true });
+    assert.deepEqual(recordReview(repo.dir, "ready"), { branch: "feat/x", review: "pending", markReady: false }, "not while the report is out");
+    assert.deepEqual(recordReview(repo.dir, "done"), { branch: "feat/x", review: "done", draft: true });
+    assert.deepEqual(recordReview(repo.dir, "ready"), { branch: "feat/x", review: "done", markReady: true });
+    assert.deepEqual(recordReview(repo.dir, "ready"), { branch: "feat/x", review: "done", markReady: false }, "marked ready once");
+    recordReview(repo.dir, "pending");
+    recordReview(repo.dir, "done");
+    assert.equal(recordReview(repo.dir, "ready").markReady, false, "a review without a draft of ship's own");
+  } finally {
+    repo.cleanup();
+  }
 });
 
 test("a detached HEAD or a repository without a remote gets the full review", () => {
-  assert.equal(reviewState("/repo", { run: fakeRun({ branch: "" }).run, forge: GITHUB }).mode, "full");
-  assert.equal(reviewState("/repo", { run: fakeRun().run, forge: { ...GITHUB, remote: null } }).mode, "full");
+  const repo = shippedRepo();
+  try {
+    assert.equal(reviewState(repo.dir, { forge: { remote: null, defaultBranch: null } }).mode, "full");
+    repo.git("checkout", "-q", "--detach");
+    assert.equal(state(repo).mode, "full");
+    assert.throws(() => recordReview(repo.dir, "done"), /no branch/);
+  } finally {
+    repo.cleanup();
+  }
 });
 
-test("run as a script in a repository without a remote, it prints the full review", () => {
-  const repo = tempRepo({ branch: "feat/x" });
+test("run as a script, it records and reports the review", () => {
+  const repo = shippedRepo();
+  const script = (...args) => spawnSync(process.execPath, [path.join(SCRIPTS, "review-state.mjs"), ...args], { cwd: repo.dir, encoding: "utf8" });
   try {
-    const result = spawnSync(process.execPath, [path.join(SCRIPTS, "review-state.mjs")], { cwd: repo.dir, encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).mode, "full");
+    repo.push();
+    assert.equal(JSON.parse(script().stdout).mode, "full");
+    assert.equal(JSON.parse(script("pending", "--draft").stdout).draft, true);
+    assert.equal(JSON.parse(script("done").stdout).draft, true);
+    assert.equal(JSON.parse(script("ready").stdout).markReady, true);
+    assert.equal(JSON.parse(script().stdout).mode, "incremental");
+    const wrong = script("finished");
+    assert.equal(wrong.status, 1);
+    assert.match(JSON.parse(wrong.stdout).error, /unknown review state/);
   } finally {
     repo.cleanup();
   }

@@ -1,62 +1,64 @@
 // Decides whether /flow:ship gives the branch its full review or checks only what is new since the
-// last push. The forge's draft state is the record: a request opened while its review report is
-// pending stays a draft until the findings are handled, so an open, ready request counts as
-// reviewed. Every probe is a command that may fail; a failure counts as "no request".
+// last push, and records the review in the branch's local git config:
+//   branch.<name>.flowReview  pending while a background report is out, done once it is handled
+//   branch.<name>.flowDraft   true while the request is a draft that /flow:ship opened
+// Without a record the branch gets its full review, also on another machine.
 import { spawnSync } from "node:child_process";
 import { describeRepo } from "./forge.mjs";
 
-function defaultRun(file, args, { cwd } = {}) {
+function defaultRun(file, args) {
   const result = spawnSync(file, args, {
-    cwd,
     encoding: "utf8",
     timeout: 30000,
     windowsHide: true,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
   });
   return { ok: result.status === 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
+const gitIn = (cwd, run) => (...args) => run("git", ["-C", cwd, ...args]);
+const currentBranch = (git) => git("branch", "--show-current").stdout.trim();
 
-// The branch's open request as { url, draft }, null when there is none, undefined when no CLI can ask.
-// Lists, not `view <branch>`: view may pick an older, merged request of the same branch.
-function findRequest(forge, branch, run, cwd) {
-  if (forge.kind === "github" && forge.cli === "gh") {
-    const result = run("gh", ["pr", "list", "--head", branch, "--state", "open", "--json", "url,state,isDraft"], { cwd });
-    const pr = (result.ok ? parseJson(result.stdout) : null)?.find?.((item) => item?.state === "OPEN");
-    return pr ? { url: pr.url ?? null, draft: pr.isDraft === true } : null;
-  }
-  if (forge.kind === "gitlab" && forge.cli === "glab") {
-    const result = run("glab", ["mr", "list", "--source-branch", branch, "--output", "json"], { cwd });
-    const mr = (result.ok ? parseJson(result.stdout) : null)?.find?.((item) => item?.state === "opened");
-    return mr ? { url: mr.web_url ?? null, draft: (mr.draft ?? mr.work_in_progress) === true } : null;
-  }
-  return undefined;
-}
-
-export function reviewState(cwd, { run = defaultRun, forge = describeRepo(cwd) } = {}) {
-  const full = (reason, request = null) => ({ mode: "full", request, since: null, reason });
-  const git = (...args) => run("git", ["-C", cwd, ...args], { cwd });
-  const branch = git("branch", "--show-current").stdout.trim();
+export function reviewState(cwd, { run = defaultRun, forge } = {}) {
+  const git = gitIn(cwd, run);
+  const { remote = null, defaultBranch = null } = forge ?? describeRepo(cwd);
+  const base = remote && defaultBranch ? `${remote}/${defaultBranch}` : null;
+  const full = (reason) => ({ mode: "full", base, since: null, rebased: false, reason });
+  const branch = currentBranch(git);
   if (!branch) return full("no branch checked out");
-  const remote = forge.remote;
   if (!remote) return full("the repository has no remote");
   git("fetch", "--prune", "--quiet", remote);
-  const onRemote = git("rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${branch}`).ok;
-  const request = findRequest(forge, branch, run, cwd);
-  const since = onRemote ? `${remote}/${branch}` : forge.defaultBranch ? `${remote}/${forge.defaultBranch}` : null;
-  if (request === undefined) {
-    return onRemote
-      ? { mode: "incremental", request: null, since, reason: "no CLI to ask the forge; the branch is on the remote" }
-      : full("no CLI to ask the forge; the branch is not on the remote yet");
+  const review = git("config", "--get", `branch.${branch}.flowReview`).stdout.trim();
+  if (review === "pending") return full("the full review's report is pending or was lost");
+  if (review !== "done") return full("no full review recorded for the branch on this machine");
+  const since = `${remote}/${branch}`;
+  if (!git("rev-parse", "--verify", "--quiet", `refs/remotes/${since}`).ok) return full("the branch is not on the remote");
+  const rebased = !git("merge-base", "--is-ancestor", since, "HEAD").ok;
+  return { mode: "incremental", base, since, rebased, reason: "the full review is done" };
+}
+
+// Records the review. "pending": a background report is out (draft: the request opens as a draft).
+// "done": its findings are handled. "ready": the handled review is pushed; answers whether the
+// request is a draft that /flow:ship opened and should now be marked ready, once.
+export function recordReview(cwd, state, { draft = false, run = defaultRun } = {}) {
+  const git = gitIn(cwd, run);
+  const branch = currentBranch(git);
+  if (!branch) throw new Error("no branch checked out");
+  const key = (name) => `branch.${branch}.${name}`;
+  const get = (name) => git("config", "--get", key(name)).stdout.trim();
+  if (state === "pending") {
+    git("config", key("flowReview"), "pending");
+    if (draft) git("config", key("flowDraft"), "true");
+    return { branch, review: "pending", draft: get("flowDraft") === "true" };
   }
-  if (!request) return full("no open request for the branch");
-  if (request.draft) return full("the request is a draft: its review report is pending or was lost", request);
-  return { mode: "incremental", request, since, reason: "the request is ready: its full review is done" };
+  if (state === "done") {
+    git("config", key("flowReview"), "done");
+    return { branch, review: "done", draft: get("flowDraft") === "true" };
+  }
+  if (state === "ready") {
+    const markReady = get("flowReview") === "done" && get("flowDraft") === "true";
+    if (markReady) git("config", "--unset", key("flowDraft"));
+    return { branch, review: get("flowReview") || null, markReady };
+  }
+  throw new Error(`unknown review state: ${state}`);
 }

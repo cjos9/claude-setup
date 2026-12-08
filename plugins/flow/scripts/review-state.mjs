@@ -1,7 +1,16 @@
 #!/usr/bin/env node
-// Prints, as JSON, whether /flow:ship gives the current branch its full review or checks only what
-// is new since the last push: mode (full, incremental), the open request ({ url, draft } or null),
-// since (the ref to check from in incremental mode) and the reason.
-import { reviewState } from "./lib/review-state.mjs";
+// /flow:ship's review record for the current branch, as JSON.
+//   review-state.mjs                    mode (full, incremental), base, since, rebased, reason
+//   review-state.mjs pending [--draft]  a background report is out; --draft: the request opens as a draft
+//   review-state.mjs done               the full review's findings are handled
+//   review-state.mjs ready              after the push; markReady: mark ship's draft ready, once
+import { recordReview, reviewState } from "./lib/review-state.mjs";
 
-console.log(JSON.stringify(reviewState(process.cwd()), null, 2));
+const [action, ...flags] = process.argv.slice(2);
+try {
+  const result = action ? recordReview(process.cwd(), action, { draft: flags.includes("--draft") }) : reviewState(process.cwd());
+  console.log(JSON.stringify(result, null, 2));
+} catch (error) {
+  console.log(JSON.stringify({ error: error?.message ?? String(error) }));
+  process.exitCode = 1;
+}
