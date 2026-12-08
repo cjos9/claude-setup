@@ -91,3 +91,9 @@ test("ship reviews a branch once and handles every finding in one pass", () => {
   ]) assert.ok(text.includes(needle), needle);
   assert.doesNotMatch(text, /last round/, "a fix can still fail in CI");
 });
+
+test("wsl stays out of the slash menu: Claude loads it when a Linux-only command comes up", () => {
+  const text = skill("wsl");
+  assert.match(text, /^user-invocable: false$/m);
+  assert.doesNotMatch(text, /^disable-model-invocation: true$/m, "Claude must still be able to load it");
+});
