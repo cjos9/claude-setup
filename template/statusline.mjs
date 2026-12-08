@@ -71,8 +71,8 @@ function contextPart(context) {
   if (context?.used_percentage == null) return `${DIM}${"░".repeat(BAR_WIDTH)} –${RESET}`;
   // used_percentage counts against the auto-compact window when auto-compact is on, else against
   // context_window_size; the input names neither case, so the detail shows only the tokens in context.
-  // current_usage wins when present: it is null or zero right after /compact, when total_input_tokens
-  // may still hold the old count, and an empty context shows no detail.
+  // current_usage wins when present: it is null or zero right after /compact, which counts as an
+  // empty context and shows no detail.
   const percent = context.used_percentage;
   const usage = context.current_usage;
   const used = "current_usage" in context

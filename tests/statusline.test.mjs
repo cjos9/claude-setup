@@ -40,7 +40,7 @@ test("context tokens come from current_usage when it is present, else from total
   assert.match(render({ context_window: { used_percentage: 5, current_usage: usage, total_input_tokens: 2100000 } }), /\(10k\)/);
 });
 
-test("an empty context shows no token detail, also when total_input_tokens is stale after /compact", () => {
+test("an empty context shows no token detail, also when current_usage is null or zero after /compact", () => {
   const zeros = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   for (const context_window of [
     { used_percentage: 0, total_input_tokens: 0 },
