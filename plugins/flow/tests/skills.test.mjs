@@ -77,19 +77,23 @@ test("ship finishes its review in the gate's turn, also when code-review runs in
 test("ship reviews a branch once and handles every finding in one pass", () => {
   const text = skill("ship");
   for (const needle of [
-    "lacks `Full review: done`", // a lost report or a branch pushed outside ship still gets its full review
+    "scripts/review-state.mjs", // the script, not the model, decides between full and incremental
+    "invoke the `code-review` skill on `<base>...HEAD`", // against the remote's base, never a stale local one
     "don't invoke `code-review` again", // a later ship starts no new full review
-    "git log --no-merges -p <remote>/<branch>..HEAD", // a later ship checks only what is new
+    "git log --no-merges -p <since>..HEAD ^<base>", // a later ship checks only what is new, not what the base brought
     "uncommitted changes (`git diff HEAD`)", // nothing goes out unchecked
     "git show --remerge-diff <merge>", // a merge from the base branch is not new work
-    "git fetch --prune <remote>",
+    "git range-diff <base> <since> HEAD", // neither is a rebase onto it
     "a review comment on the request", // human review requests are fixes too
     "stop and offer to move it to a branch of its own", // a shipped branch takes no new work
     "fix every real problem this branch causes, nits included", // one pass fixes every real finding
     "list it under **Follow-ups**", // problems outside the branch don't extend it
     "write the whole description back", // a late report never wipes the description
+    "review-state.mjs pending`, with `--draft` when the branch has no request yet", // only ship's own drafts
+    "run `review-state.mjs ready` and, if it answers `markReady: true`, `gh pr ready`", // are marked ready once pushed
+    "start the title with `Draft: `", // GitLab without glab gets a draft too
   ]) assert.ok(text.includes(needle), needle);
-  assert.doesNotMatch(text, /last round/, "a fix can still fail in CI");
+  assert.doesNotMatch(text, /Full review: (pending|done)|last round/);
 });
 
 test("wsl stays out of the slash menu: Claude loads it when a Linux-only command comes up", () => {
