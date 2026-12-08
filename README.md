@@ -43,6 +43,8 @@ git clone <url of this repo> claude-setup
 cd claude-setup
 ```
 
+The clone is on `main`, the newest state. To use a release instead, check out its tag, for example `git checkout v1.0.0` (see [Versions](#versions)).
+
 ### Step 3: Create your profile
 
 Your profile lives in a folder of your own next to `claude-setup`, not inside it, and in a private repository of your own. This repository only holds the example.
@@ -92,7 +94,7 @@ Close every running Claude Code session and start a new one.
 
 ### Step 6: Check that everything works
 
-- [ ] The installer's output has a `Machine:`, a `Tools on the host:` and a `Forges:` line that describe this machine correctly.
+- [ ] The installer's output starts with a `claude-setup` line naming the version, and has a `Machine:`, a `Tools on the host:` and a `Forges:` line that describe this machine correctly.
 - [ ] `claude` shows the status line at the bottom.
 - [ ] `/plugin` lists `flow` and the other plugins as enabled.
 - [ ] `~/.claude/claude-setup/machine.md` names your OS and where Docker and Python run.
@@ -127,7 +129,7 @@ You:
 git switch main && git pull
 ```
 
-Once a week, also update the setup itself: `git pull` in `claude-setup` and in your profile repository, run the installer, restart Claude Code.
+Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository; run the installer; restart Claude Code.
 
 ### Step 2: Start a session for the task
 
@@ -277,6 +279,30 @@ A team's fork of this repository can add a `team/` folder. The installer picks i
 | `/code-review`, `/simplify`, `/security-review` | Built-in reviews of the current diff |
 | `/permissions` → Recently denied | See and retry what auto mode blocked |
 | `claude auto-mode config` | Show the classifier's effective rules |
+
+### Versions
+
+Releases are git tags `vMAJOR.MINOR.PATCH` on `main`, each with release notes on the forge's releases page. A major release changes something you have to act on (a rule, a setting, a command); a minor one adds features; a patch fixes bugs.
+
+| Task | Command |
+| --- | --- |
+| See which version is installed | The installer's first line, for example `claude-setup v1.2.0`, `claude-setup v1.2.0-3-gabc1234` (three commits past v1.2.0) or with `-dirty` (uncommitted changes); also `version` in `~/.claude/claude-setup/installed.json` |
+| List the releases | `git fetch --tags && git tag --list "v*" --sort=-v:refname` |
+| Use a release | `git fetch --tags && git checkout v1.2.0`, then run the installer and restart Claude Code |
+| Follow the newest state | `git switch main && git pull`, then run the installer and restart Claude Code |
+
+The installer installs the `flow` plugin from the checked-out commit, so plugin and settings always come from the same version.
+
+To publish a release, the maintainer tags a commit on `main` after its pull request is merged and creates the release with generated notes:
+
+```bash
+git switch main && git pull
+git tag -a v1.2.0 -m "v1.2.0"
+git push origin v1.2.0
+gh release create v1.2.0 --generate-notes      # GitLab: glab release create v1.2.0
+```
+
+A team fork tags its own releases; its tags can differ from upstream's.
 
 ### Changing the setup
 
