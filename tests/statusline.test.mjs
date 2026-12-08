@@ -34,7 +34,23 @@ test("context usage shows the auto-compact progress and the tokens in context, n
   assert.doesNotMatch(out, /1M/, "used_percentage counts against the auto-compact window, so 1M would not match it");
 });
 
-test("context tokens fall back to current_usage when total_input_tokens is missing", () => {
+test("context tokens come from current_usage when it is present, else from total_input_tokens", () => {
   const usage = { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 7000 };
   assert.match(render({ context_window: { used_percentage: 5, current_usage: usage } }), /\(10k\)/);
+  assert.match(render({ context_window: { used_percentage: 5, current_usage: usage, total_input_tokens: 2100000 } }), /\(10k\)/);
+});
+
+test("an empty context shows no token detail, also when total_input_tokens is stale after /compact", () => {
+  const zeros = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  for (const context_window of [
+    { used_percentage: 0, total_input_tokens: 0 },
+    { used_percentage: 0, current_usage: null, total_input_tokens: 360000 },
+    { used_percentage: 0, current_usage: zeros },
+  ]) {
+    assert.doesNotMatch(render({ context_window }), /\(\d/, JSON.stringify(context_window));
+  }
+});
+
+test("token counts that round to 1000k show as 1M", () => {
+  assert.match(render({ context_window: { used_percentage: 99, total_input_tokens: 999600 } }), /\(1M\)/);
 });
