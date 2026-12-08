@@ -73,3 +73,10 @@ test("ship finishes its review in the gate's turn, also when code-review runs in
   const text = skill("ship");
   assert.ok(text.includes("If it runs in the background, review the diff yourself in this turn"), "ship");
 });
+
+test("ship reviews a branch once: later ships review only the new commits, late reports fix only important findings", () => {
+  const text = skill("ship");
+  assert.ok(text.includes("git diff <remote>/<branch>..HEAD"), "a later ship reviews only what is new since the last push");
+  assert.ok(text.includes("don't invoke `code-review` again"), "a later ship starts no new background review");
+  assert.ok(text.includes("fix only the findings it rates `important`"), "a late report's nits don't start another round");
+});

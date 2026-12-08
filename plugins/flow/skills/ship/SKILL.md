@@ -36,9 +36,12 @@ If `.claude/flow.json` exists, go on with step 3. Otherwise the project was neve
 
 ## 4. Review
 
-- Invoke the `code-review` skill on the diff against the base branch. If it runs in the background, review the diff yourself in this turn as well: its report arrives in a later turn, after the ship gate has closed. Handle that report once it arrives; fixes from it go out with the next `/flow:ship`.
-- Handle every finding (with superpowers:receiving-code-review if it is available): verify it against the code, fix only real problems, and note dismissed ones with a one-line reason.
+- Run `git fetch <remote>` and check whether `<remote>/<branch>` exists.
+- **First ship** (no `<remote>/<branch>`), or the commits since the last push add new work rather than fixes from a review: invoke the `code-review` skill on the diff against the base branch. If it runs in the background, review the diff yourself in this turn as well: its report arrives in a later turn, after the ship gate has closed.
+- **Later ship with review fixes** (`<remote>/<branch>` exists): review only the new commits, `git diff <remote>/<branch>..HEAD`, yourself in this turn, and don't invoke `code-review` again. The branch's full diff had its review on the first ship; a new background review each round finds new nits each round, and the rounds never end.
+- Handle every finding from this turn's review (with superpowers:receiving-code-review if it is available): verify it against the code, fix only real problems, and note dismissed ones with a one-line reason.
 - After fixes, run `check` and `test` again.
+- **A background report that arrives after the turn**: verify each finding and fix only the findings it rates `important` (bugs the change adds). Record the others with a one-line verdict in the request description (`gh pr edit --body-file <file>` or `glab mr update --description "$(cat <file>)"`; without a CLI, show the user the lines to add) without changing code. If you fixed something, commit it and tell the user that the next `/flow:ship` sends it; if not, tell them the request is ready.
 
 ## 5. Commit
 
