@@ -24,9 +24,9 @@ test("run as a script, it prints the status line", () => {
 const render = (data) => spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify(data), encoding: "utf8" }).stdout;
 
 test("context usage shows the auto-compact progress and the tokens in context, not the full window", () => {
-  const out = render({ context_window: { used_percentage: 60, total_input_tokens: 240000, context_window_size: 1000000 } });
+  const out = render({ context_window: { used_percentage: 60, total_input_tokens: 360000, context_window_size: 1000000 } });
   assert.match(out, /60%/);
-  assert.match(out, /\(240k\)/);
+  assert.match(out, /\(360k\)/);
   assert.doesNotMatch(out, /1M/, "used_percentage counts against the auto-compact window, so 1M would not match it");
 });
 
