@@ -193,6 +193,23 @@ test("--pull does not take a plugin the last install enabled from the template f
   });
 });
 
+const TEAM_MARKET = { "team-tools": { source: { source: "git", url: "https://git.example.com/team/tools.git" } } };
+const OWN_MARKET = { mine: { source: { source: "github", repo: "me/plugins" } } };
+
+test("merging keeps the user's own marketplace declarations next to the managed ones", () => {
+  const merged = mergeIntoUser({ extraKnownMarketplaces: OWN_MARKET }, { extraKnownMarketplaces: TEAM_MARKET });
+  assert.deepEqual(merged.extraKnownMarketplaces, { ...OWN_MARKET, ...TEAM_MARKET });
+});
+
+test("--pull never writes marketplace declarations into the profile", () => {
+  const base = { ...template, extraKnownMarketplaces: TEAM_MARKET };
+  const user = { ...layerSettings(base, profile, HOST), extraKnownMarketplaces: { ...TEAM_MARKET, ...OWN_MARKET } };
+  assert.equal(pullToProfile(user, base, profile, HOST).extraKnownMarketplaces, undefined);
+  const personal = { personal: { source: { source: "github", repo: "me/personal" } } };
+  const withOwn = { ...profile, extraKnownMarketplaces: personal };
+  assert.deepEqual(pullToProfile(user, base, withOwn, HOST).extraKnownMarketplaces, personal);
+});
+
 test("the managed permission lists are recorded for the next install", () => {
   assert.deepEqual(managedLists(layerSettings(template, profile)), { deny: ["Read(.env)", "Read(*.key)", "Read(secrets/**)"] });
   assert.deepEqual(managedLists({ model: "x" }), {});

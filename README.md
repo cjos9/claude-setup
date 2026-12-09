@@ -18,7 +18,7 @@ The setup has up to four layers. The installer merges them into `~/.claude/setti
 | Layer | Where | What it holds |
 | --- | --- | --- |
 | Template | `template/`, `plugins/flow/` | Settings for everyone (auto mode, deny rules for secrets, status line, a 600k-token auto-compact window (capped at the model's context window), plugins), working rules in `template/CLAUDE.md`, the `flow` plugin |
-| Team (optional) | `team/` in a team's fork of this repository | Rules for everyone in the team: conventions, extra plugins, permission rules, trusted infrastructure (see [The team layer](#the-team-layer)) |
+| Team (optional) | A team repository passed with `--team`, or `team/` in a team's fork of this repository | Rules for everyone in the team: conventions, extra plugins, permission rules, trusted infrastructure (see [The team layer](#the-team-layer)) |
 | Profile | A folder of your own outside this repository, started from `profiles/example/` | Your own values: model, effort, extra plugins, your language and working rules |
 | Machine | `~/.claude/claude-setup/` | Generated on every install: OS, where Docker and Python run (host or WSL), Smart App Control, signed-in forge CLIs |
 
@@ -84,9 +84,11 @@ macOS and Linux (Terminal):
 ./install.sh --profile ../claude-profile
 ```
 
-The installer backs up `~/.claude/settings.json` and `~/.claude/CLAUDE.md` to `~/.claude/backups/` (the 10 newest stay), detects the machine, registers the plugin marketplaces, installs missing plugins, merges the settings, imports the instructions and runs your profile's `setup.mjs`. Permission entries that an earlier install added and no layer provides any more are removed; entries you added yourself stay. On a machine that already has its own `settings.json`, the first install keeps your permission entries, plugins and auto mode entries, and names every value of yours it replaced (for example `statusLine.command`). It remembers the profile, so later runs need no arguments. A relative `--profile` path is looked up in the current folder first, then in the repository.
+If your team keeps a team repository (see [The team layer](#the-team-layer)), clone it next to `claude-setup` and add `--team ../claude-team` to the first run.
 
-Without `--profile`, only the template is installed.
+The installer backs up `~/.claude/settings.json` and `~/.claude/CLAUDE.md` to `~/.claude/backups/` (the 10 newest stay), detects the machine, registers the plugin marketplaces, installs missing plugins, merges the settings, imports the instructions and runs your profile's `setup.mjs`. Permission entries that an earlier install added and no layer provides any more are removed; entries you added yourself stay. On a machine that already has its own `settings.json`, the first install keeps your permission entries, plugins and auto mode entries, and names every value of yours it replaced (for example `statusLine.command`). It remembers the profile and the team folder, so later runs need no arguments. A relative `--profile` or `--team` path is looked up in the current folder first, then in the repository.
+
+Without `--profile`, only the template and, if there is one, the team layer are installed.
 
 ### Step 5: Restart Claude Code
 
@@ -129,7 +131,7 @@ You:
 git switch main && git pull
 ```
 
-Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository; run the installer; restart Claude Code.
+Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code.
 
 ### Step 2: Start a session for the task
 
@@ -138,7 +140,7 @@ You start Claude in the repository:
 - One task at a time: `claude`
 - Several tasks in parallel: `claude --worktree <task-name>`, one worktree per task (see [section 5](#5-working-in-parallel-and-on-several-machines))
 
-Auto mode is on: Claude works without asking for routine actions, and a classifier stops risky ones. `Shift+Tab` switches to plan mode or manual approval when you want more control.
+Auto mode is on: Claude works without asking for routine actions, and a classifier stops risky ones. `Shift+Tab` switches to plan mode or manual approval when you want more control. Where auto mode is not available (the model or your provider does not support it, or your organisation turned it off), sessions start in manual mode instead; the guards and the stop check work the same.
 
 ### Step 3: Describe the task
 
@@ -247,21 +249,56 @@ The push guard reads a command as it is written: a push through a variable, `eva
 | `check` | Fast command that proves the code builds (and lints); runs before Claude may stop |
 | `checkOn` | File suffixes whose changes trigger the check |
 | `test` | Full test command; used by `/flow:ship` |
-| `runIn` | `"linux"`: on Windows run in the WSL distro from machine.json, on macOS and Linux run directly. Leave it out for commands that run on the host everywhere |
+| `runIn` | `"linux"`: on Windows run in the WSL distro from machine.json (or `FLOW_WSL_DISTRO`), on macOS and Linux run directly. Leave it out for commands that run on the host everywhere |
 | `timeoutSec` | Default 300; keep it below 900, the stop hook itself is cancelled after 900 s |
 
 The file is shared by every machine that works on the repository, so write commands that work on Windows, macOS and Linux.
 
+### Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `FLOW_NOTIFY=off` | No desktop notifications when Claude waits for you |
+| `FLOW_WSL_DISTRO=<name>` | On Windows, `runIn: "linux"` commands and the `wsl` skill use this WSL distro instead of the one the installer detected |
+
+Set them in the shell that starts Claude Code, or for every session in your profile's `settings.json`, for example `"env": { "FLOW_NOTIFY": "off" }`.
+
 ### The team layer
 
-A team's fork of this repository can add a `team/` folder. The installer picks it up on every install; nobody passes an option for it.
+A team shares settings and rules through a team folder with the two files below. The folder lives in one of two places:
+
+- A team repository of its own on the team's forge. Each member clones it and passes it once with `--team <dir>`; the installer remembers it. Everyone keeps using this repository as it is.
+- `team/` in a team's fork of this repository (see [Fork for a team](#fork-for-a-team)). The installer picks it up when no `--team` was given.
 
 | File | What to put in |
 | --- | --- |
-| `team/settings.json` | Settings for everyone in the team, merged like a profile: permission lists and `autoMode.environment` add to the template's, other values replace them, and a profile's values win over the team's. The team's trusted infrastructure (hosts, registries, its forge) goes into `autoMode.environment`; `${TEAM}` stands for the folder's path. |
-| `team/CLAUDE.md` | Team conventions. Claude reads them after the template's rules and before the profile's. |
+| `settings.json` | Settings for everyone in the team, merged like a profile: permission lists and `autoMode.environment` add to the template's, other values replace them, and a profile's values win over the team's. The team's trusted infrastructure (hosts, registries, its forge) goes into `autoMode.environment`; `${TEAM}` stands for the team folder's path. |
+| `CLAUDE.md` | Team conventions. Claude reads them after the template's rules and before the profile's. |
 
-`--pull` never writes into `team/`, and team entries stay out of profiles. Entries a team removes disappear from `settings.json` on the next install. Rules that users must not override belong in managed settings, which the organisation's administrators set up.
+`--pull` never writes into the team folder, and team entries stay out of profiles. Permission entries and `autoMode.environment` lines the team removes disappear from `settings.json` on the next install; other settings it removes, plugins included, stay until you remove them. Pass `--team <dir>` again to switch to another team folder, or `--no-team` to forget it (a fork then uses its own `team/` again). The team layer applies to every project on the machine: rules and skills for one kind of project, for example the PLC repositories, belong into those repositories' `CLAUDE.md` and `.claude/skills/`. Rules that users must not override belong in managed settings, which the organisation's administrators set up.
+
+### Adding skills
+
+A skill is a folder with a `SKILL.md`: a YAML header whose `description` says what the skill does and when to use it, then the instructions in Markdown. Claude loads a skill when its description fits the task, and `/<folder name>` runs it directly. Files next to `SKILL.md` (references, examples, scripts) are read when the instructions point to them. The [skills documentation](https://code.claude.com/docs/en/skills) lists the other header fields.
+
+| Where | Who gets it |
+| --- | --- |
+| `.claude/skills/<name>/SKILL.md` in a repository | Everyone working on that repository, once it is committed |
+| `~/.claude/skills/<name>/SKILL.md` | You, in every project on this machine |
+| A plugin | Everyone who installs the plugin |
+
+A team that needs its skills in many repositories puts them into a plugin in a marketplace: a Git repository with a `.claude-plugin/marketplace.json` (see [plugin marketplaces](https://code.claude.com/docs/en/plugin-marketplaces)), which can be the team repository itself. The team folder's `settings.json` declares the marketplace and enables the plugin:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "team-tools": { "source": { "source": "git", "url": "<clone URL of the marketplace repository>" }, "autoUpdate": true }
+  },
+  "enabledPlugins": { "plc@team-tools": true }
+}
+```
+
+After the next install, Claude Code adds the marketplace and installs the plugin when a session starts. With `autoUpdate`, later sessions pick up new commits, as long as the plugin's `plugin.json` has no `version`; with a `version`, everyone stays on it until it is raised.
 
 ### Commands worth knowing
 
@@ -307,11 +344,18 @@ A team fork tags its own releases; its tags can differ from upstream's.
 
 ### Changing the setup
 
-After changing anything in this repository: commit, run the installer, restart Claude Code. If the path to the repository or the profile contains spaces, Claude Code reads copies of their `CLAUDE.md` files from `~/.claude/claude-setup/`, and only the installer refreshes those copies. To try plugin changes without installing: `claude --plugin-dir plugins/flow`. Tests: `node --test` (CI runs them on Windows, macOS and Linux).
+After changing anything in this repository: commit, run the installer, restart Claude Code. If the path to the repository, the team folder or the profile contains spaces, Claude Code reads copies of their `CLAUDE.md` files from `~/.claude/claude-setup/`, and only the installer refreshes those copies. To try plugin changes without installing: `claude --plugin-dir plugins/flow`. Tests: `node --test` (CI runs them on Windows, macOS and Linux).
+
+### Removing the setup
+
+1. Run `claude plugin marketplace remove claude-setup`; it also uninstalls the `flow` plugin. Uninstall the other plugins you no longer want under `/plugin`.
+2. In `~/.claude/CLAUDE.md`, delete the lines from `<!-- claude-setup:begin -->` to `<!-- claude-setup:end -->`.
+3. In `~/.claude/settings.json`, remove what the setup wrote: `~/.claude/claude-setup/installed.json` lists the permission entries, `autoMode`, plugins and profile keys of the last install, the team folder's `settings.json` names the team's keys, and the template also sets `statusLine` and `permissions.defaultMode`. If `~/.claude/backups/` still has a backup from before your first install, you can copy its `settings.json` back instead.
+4. Delete `~/.claude/claude-setup/` and restart Claude Code.
 
 ### Fork for a team
 
-A team, for example on a company GitLab, runs its own fork of this repository and keeps it in step with this one (upstream).
+A team that wants its own copy of the setup, for example on a company GitLab, runs a fork of this repository and keeps it in step with this one (upstream). A team that only shares settings and rules can use a team repository with `--team` instead (see [The team layer](#the-team-layer)).
 
 1. Create an empty repository on the team's forge and push this repository into it:
 
@@ -322,7 +366,7 @@ A team, for example on a company GitLab, runs its own fork of this repository an
    git push -u origin main
    ```
 
-2. Put the team's rules into `team/` (see [The team layer](#the-team-layer)) on a branch and merge them through a merge request. Leave every other file as upstream has it, including `docs/superpowers/`.
+2. Put the team's rules into `team/` (see [The team layer](#the-team-layer)) on a branch and merge them through a merge request. Leave every other file as upstream has it.
 3. Team members clone the team repository and [set up their machines](#2-set-up-a-machine) with their own profiles.
 
 To bring upstream changes into the fork, the maintainer merges them on a branch and opens a merge request:

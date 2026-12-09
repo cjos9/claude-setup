@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { toWslPath, isSafeMirrorSource } from "../skills/wsl/wsl-verify.mjs";
-import { readMachine } from "../scripts/lib/check.mjs";
+import { readMachine, wslDistro } from "../scripts/lib/check.mjs";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -72,7 +72,7 @@ test("running outside a git repository returns exit code 2", () => {
   }
 });
 
-const DISTRO = process.env.FLOW_WSL_DISTRO ?? readMachine()?.wsl?.distro;
+const DISTRO = wslDistro(readMachine());
 const hasWsl =
   process.platform === "win32" && Boolean(DISTRO) && spawnSync("wsl", ["-d", DISTRO, "--", "true"], { windowsHide: true }).status === 0;
 // Only computed when WSL runs the script: on macOS the path is not a Windows drive path.

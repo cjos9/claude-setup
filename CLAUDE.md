@@ -1,6 +1,6 @@
 # claude-setup
 
-A generic Claude Code setup for Windows, macOS and Linux: `template/` (settings and CLAUDE.md for everyone, status line), `profiles/example/` (the starting point for a person's own settings, CLAUDE.md and `setup.mjs`, which live in a folder and repository of their own), the local marketplace `claude-setup` with the plugin `plugins/flow` (hooks and skills), and the installer `scripts/install.mjs` behind `install.ps1` and `install.sh`. README.md is the handbook; specs, plans and build ledgers are in `docs/superpowers/`.
+A generic Claude Code setup for Windows, macOS and Linux: `template/` (settings and CLAUDE.md for everyone, status line), `profiles/example/` (the starting point for a person's own settings, CLAUDE.md and `setup.mjs`, which live in a folder and repository of their own), the local marketplace `claude-setup` with the plugin `plugins/flow` (hooks and skills), and the installer `scripts/install.mjs` behind `install.ps1` and `install.sh`. README.md is the handbook.
 
 ## Commands
 
@@ -19,6 +19,7 @@ A generic Claude Code setup for Windows, macOS and Linux: `template/` (settings 
 - Code must run on Windows, macOS and Linux; inject the platform in tests instead of reading `process.platform`.
 - README.md describes what exists and how to use it: no sentences that justify the design, recount history or reassure because of a past bug or fix (those go into commits and PRs).
 - `install.ps1` stays pure ASCII and Windows PowerShell 5.1 compatible; `.sh` files use LF.
+- Specs, plans and build ledgers in `docs/superpowers/` are working documents: the pull request that finishes the work deletes them, and git history keeps them.
 
 ## Open work
 

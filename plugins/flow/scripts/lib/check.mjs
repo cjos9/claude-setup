@@ -19,11 +19,14 @@ export function readMachine(file = process.env.FLOW_MACHINE_JSON ?? MACHINE_FILE
   }
 }
 
+// The WSL distro for runIn commands and wsl-verify: FLOW_WSL_DISTRO, else the one the installer detected.
+export const wslDistro = (machine, env = process.env) => env.FLOW_WSL_DISTRO || machine?.wsl?.distro || null;
+
 // How to start a flow.json command: through the host shell, or in WSL when runIn is "linux" and
 // this Windows machine keeps its Linux tools there. WSL gets the command as one argument (no shell
 // in between), so nothing on the Windows side expands $PATH or quotes.
-export function commandSpec(command, { runIn, root, machine, platform = process.platform }) {
-  const distro = machine?.wsl?.distro;
+export function commandSpec(command, { runIn, root, machine, platform = process.platform, env = process.env }) {
+  const distro = wslDistro(machine, env);
   if (runIn === "linux" && platform === "win32" && distro) {
     return { file: "wsl.exe", args: ["-d", distro, "--cd", root, "--exec", "bash", "-lc", command], shell: false };
   }

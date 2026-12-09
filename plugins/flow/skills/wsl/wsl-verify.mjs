@@ -2,12 +2,12 @@
 // Mirrors the current git repository into WSL (~/verify/<repo>-<hash>) and runs a command there.
 // Usage, from anywhere inside the repo: node wsl-verify.mjs <command...>
 import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readMachine } from "../../scripts/lib/check.mjs";
+import { readMachine, wslDistro } from "../../scripts/lib/check.mjs";
 
-// The distro the claude-setup installer detected; FLOW_WSL_DISTRO overrides it.
-const DISTRO = process.env.FLOW_WSL_DISTRO ?? readMachine()?.wsl?.distro ?? null;
+const DISTRO = wslDistro(readMachine());
 
 export function toWslPath(windowsPath) {
   const normalized = windowsPath.replace(/\\/g, "/");
@@ -66,6 +66,7 @@ function main(command) {
   return result.status ?? 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Real paths on both sides: Node loads a script started through a symlinked folder from its real path.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2));
 }

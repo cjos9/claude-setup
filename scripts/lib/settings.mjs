@@ -68,7 +68,7 @@ export function layerSettings(template, profile = {}, machineLines = []) {
 }
 
 // Managed keys win (autoMode is replaced as a whole); unknown user keys stay; permission lists are
-// unions with the user's own entries; enabledPlugins merge key by key.
+// unions with the user's own entries; enabledPlugins and extraKnownMarketplaces merge key by key.
 export function mergeIntoUser(user, managed) {
   const result = { ...user };
   for (const [key, value] of Object.entries(managed)) {
@@ -78,8 +78,8 @@ export function mergeIntoUser(user, managed) {
         if (value[list] || user.permissions?.[list]) permissions[list] = union(user.permissions?.[list], value[list]);
       }
       result.permissions = permissions;
-    } else if (key === "enabledPlugins") {
-      result.enabledPlugins = { ...(user.enabledPlugins ?? {}), ...value };
+    } else if (key === "enabledPlugins" || key === "extraKnownMarketplaces") {
+      result[key] = { ...(isObject(user[key]) ? user[key] : {}), ...value };
     } else {
       result[key] = value;
     }
@@ -110,13 +110,15 @@ function pullPermissions(user = {}, template = {}, profile = {}) {
 // installedKeys: the profile keys the last install put into settings.json. A key missing there was
 // removed by the user (e.g. /model Default) only if it was installed; otherwise it stays. autoMode
 // is never pulled: trusted infrastructure stays on the machine it was added on (see keepOwnAutoMode).
+// Nor is extraKnownMarketplaces: it holds a team's marketplaces and the ones Claude Code declares
+// when a marketplace is added on this machine, with this machine's paths.
 // previousPlugins: the enabledPlugins the last install put into settings.json; a plugin it enabled
 // from the template or a team, and not from the profile, is not the user's choice.
 export function pullToProfile(user, template, profile = {}, machineLines = [], installedKeys = [], previousPlugins = {}) {
   const managed = layerSettings(template, profile, machineLines);
   const next = { ...profile };
   for (const key of Object.keys(managed)) {
-    if (key === "$schema" || key === "autoMode" || deepEqual(user[key], managed[key])) continue;
+    if (key === "$schema" || key === "autoMode" || key === "extraKnownMarketplaces" || deepEqual(user[key], managed[key])) continue;
     if (!(key in user)) {
       if (installedKeys.includes(key)) delete next[key];
       continue;

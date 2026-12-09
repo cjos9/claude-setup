@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { STATE_FILE, changedPaths, commandSpec, evaluateStop, loadFlowConfig, matchesCheckOn, readMachine, runCheck, tail } from "../scripts/lib/check.mjs";
+import { STATE_FILE, changedPaths, commandSpec, evaluateStop, loadFlowConfig, matchesCheckOn, readMachine, runCheck, tail, wslDistro } from "../scripts/lib/check.mjs";
 import { removeDir, tempRepo } from "./helpers.mjs";
 
 const flow = (check, checkOn = [".cs"]) => JSON.stringify({ check, checkOn });
@@ -319,17 +319,25 @@ const WSL_MACHINE = { os: "windows", wsl: { distro: "Dev" } };
 
 test("runIn linux runs in the WSL distro on Windows, without a shell", () => {
   assert.deepEqual(
-    commandSpec("uv run pytest", { runIn: "linux", root: "C:\\My Repos\\app", machine: WSL_MACHINE, platform: "win32" }),
+    commandSpec("uv run pytest", { runIn: "linux", root: "C:\\My Repos\\app", machine: WSL_MACHINE, platform: "win32", env: {} }),
     { file: "wsl.exe", args: ["-d", "Dev", "--cd", "C:\\My Repos\\app", "--exec", "bash", "-lc", "uv run pytest"], shell: false },
   );
 });
 
 test("runIn linux runs on the host on macOS, without a distro, or without machine facts", () => {
   const host = { file: "uv run pytest", args: [], shell: true };
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin" }), host);
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: { os: "windows" }, platform: "win32" }), host);
-  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32" }), host);
-  assert.deepEqual(commandSpec("dotnet build", { runIn: null, root: "C:\\r", machine: WSL_MACHINE, platform: "win32" }), { file: "dotnet build", args: [], shell: true });
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin", env: {} }), host);
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: { os: "windows" }, platform: "win32", env: {} }), host);
+  assert.deepEqual(commandSpec("uv run pytest", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32", env: {} }), host);
+  assert.deepEqual(commandSpec("dotnet build", { runIn: null, root: "C:\\r", machine: WSL_MACHINE, platform: "win32", env: {} }), { file: "dotnet build", args: [], shell: true });
+});
+
+test("FLOW_WSL_DISTRO picks the distro for runIn linux on Windows, also where none was detected", () => {
+  const env = { FLOW_WSL_DISTRO: "Work" };
+  const inWork = { file: "wsl.exe", args: ["-d", "Work", "--cd", "C:\\r", "--exec", "bash", "-lc", "make lint"], shell: false };
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "C:\\r", machine: WSL_MACHINE, platform: "win32", env }), inWork);
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "C:\\r", machine: null, platform: "win32", env }), inWork);
+  assert.deepEqual(commandSpec("make lint", { runIn: "linux", root: "/r", machine: WSL_MACHINE, platform: "darwin", env }), { file: "make lint", args: [], shell: true });
 });
 
 test("a missing or corrupt machine.json reads as null", (t) => {
@@ -347,15 +355,15 @@ test("flow.json runIn and test are read, unknown runIn values are ignored", (t) 
   assert.equal(loadFlowConfig(other.dir).runIn, null);
 });
 
-test("a runIn linux check really runs in WSL", { skip: !(process.platform === "win32" && readMachine()?.wsl) && "needs WSL" }, async () => {
+test("a runIn linux check really runs in WSL", { skip: !(process.platform === "win32" && wslDistro(readMachine())) && "needs WSL" }, async () => {
   // A directory nobody deletes: WSL keeps the working directory open for a while after the command.
   const result = await runCheck(os.tmpdir(), { check: "pwd", runIn: "linux", timeoutSec: 60 });
   assert.equal(result.ok, true, result.output);
   assert.match(result.output, /^\/mnt\/[a-z]\//m);
 });
 
-test("a timed-out runIn linux check leaves no process behind in WSL", { skip: !(process.platform === "win32" && readMachine()?.wsl) && "needs WSL" }, async (t) => {
-  const wsl = (...args) => spawnSync("wsl.exe", ["-d", readMachine().wsl.distro, "--exec", ...args], { encoding: "utf8", windowsHide: true, timeout: 30000 });
+test("a timed-out runIn linux check leaves no process behind in WSL", { skip: !(process.platform === "win32" && wslDistro(readMachine())) && "needs WSL" }, async (t) => {
+  const wsl = (...args) => spawnSync("wsl.exe", ["-d", wslDistro(readMachine()), "--exec", ...args], { encoding: "utf8", windowsHide: true, timeout: 30000 });
   t.after(() => wsl("pkill", "-f", "sleep 4711"));
   assert.equal(wsl("true").status, 0, "start the distro first, so the time limit is spent on the check");
   const result = await runCheck(os.tmpdir(), { check: "echo started; sleep 4711 & sleep 4711; wait", runIn: "linux", timeoutSec: 3 });

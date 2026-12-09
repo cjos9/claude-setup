@@ -15,11 +15,16 @@ function sandbox(t, machine = MAC) {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const machineFile = path.join(home, "fake-machine.json");
   fs.writeFileSync(machineFile, JSON.stringify(machine));
-  // A fork's own team/ must not leak into these tests: without `team`, the team layer is a missing folder.
-  const run = (args, { cwd = ROOT, fake = true, team = path.join(home, "no-team") } = {}) => spawnSync(process.execPath, [INSTALL, "--no-plugins", ...args], {
+  // A fork's own team/ must not leak into these tests: every run names a team folder, an empty one
+  // unless the test brings its own, and `team: null` leaves --team out.
+  const noTeam = path.join(home, "no-team");
+  fs.mkdirSync(noTeam);
+  // A CLAUDE_SETUP_TEAM left in the developer's shell must not reach the installer either.
+  const { CLAUDE_SETUP_TEAM, ...hostEnv } = process.env;
+  const run = (args, { cwd = ROOT, fake = true, team = noTeam, install = INSTALL, env = {} } = {}) => spawnSync(process.execPath, [install, "--no-plugins", ...(team ? ["--team", team] : []), ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_SETUP_TEAM: team, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}) },
+    env: { ...hostEnv, HOME: home, USERPROFILE: home, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}), ...env },
   });
   const read = (file) => fs.readFileSync(path.join(home, ".claude", file), "utf8");
   return { home, run, read, json: (file) => JSON.parse(read(file)) };
@@ -38,6 +43,17 @@ function teamLayer(t, settings) {
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
   fs.writeFileSync(path.join(dir, "CLAUDE.md"), "# Team rules\n");
   return dir;
+}
+
+// A team's fork: the installer and the template next to a team/ folder.
+function forkWithTeam(t, settings) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "setup-fork-"));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  for (const dir of ["scripts", "template"]) fs.cpSync(path.join(ROOT, dir), path.join(repo, dir), { recursive: true });
+  fs.mkdirSync(path.join(repo, "team"));
+  fs.writeFileSync(path.join(repo, "team", "settings.json"), JSON.stringify(settings));
+  fs.writeFileSync(path.join(repo, "team", "CLAUDE.md"), "# Team rules\n");
+  return repo;
 }
 
 const MAC_LINE = "Host: macOS workstation (arm64); Docker runs on the host; Python runs on the host.";
@@ -299,7 +315,7 @@ test("--pull into a profile this machine did not install stops and changes nothi
   assert.equal(afterTemplateInstall.status, 1);
   assert.match(afterTemplateInstall.stderr, /Run the installer with --profile/);
   assert.equal(fs.readFileSync(path.join(profile, "settings.json"), "utf8"), before, "after an install without this profile");
-  assert.equal(fs.existsSync(path.join(box.home, ".claude", "claude-setup", "config.json")), false, "the failed pull does not remember the profile");
+  assert.equal(box.json("claude-setup/config.json").profile, null, "the failed pull does not remember the profile");
   fs.rmSync(path.join(box.home, ".claude"), { recursive: true, force: true });
   const beforeInstall = box.run(["--profile", profile, "--pull"]);
   assert.equal(beforeInstall.status, 1);
@@ -429,7 +445,78 @@ test("a team layer sits between template and profile in settings.json and CLAUDE
   assert.match(box.read("CLAUDE.md"), /begin -->\n@.*template\/CLAUDE\.md\n@.*setup-team-[^/\n]*\/CLAUDE\.md\n@.*setup-profile-[^/\n]*\/CLAUDE\.md\n@~\/\.claude\/claude-setup\/machine\.md\n/);
 });
 
-test("a relative CLAUDE_SETUP_TEAM is taken from the current folder and imported by its full path", (t) => {
+test("the team folder is remembered, so later runs need no --team", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  box.run([], { team });
+  const again = box.run([], { team: null });
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(box.read("CLAUDE.md"), /setup-team-[^/\n]*\/CLAUDE\.md/);
+});
+
+test("a stored team folder that no longer exists stops the install", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  box.run([], { team });
+  fs.rmSync(team, { recursive: true, force: true });
+  const result = box.run([], { team: null });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /team folder .* does not exist/);
+});
+
+test("--no-team forgets a stored team folder, also one that no longer exists", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  box.run([], { team });
+  fs.rmSync(team, { recursive: true, force: true });
+  const result = box.run(["--no-team"], { team: null });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(box.read("CLAUDE.md"), /setup-team-/);
+  const again = box.run([], { team: null });
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("--team and --no-team together are a usage error", (t) => {
+  const box = sandbox(t);
+  const result = box.run(["--no-team"]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage/);
+});
+
+test("CLAUDE_SETUP_TEAM without a stored team folder stops and asks for --team", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  const result = box.run([], { team: null, env: { CLAUDE_SETUP_TEAM: team } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CLAUDE_SETUP_TEAM .*--team/);
+  assert.equal(fs.existsSync(path.join(box.home, ".claude", "settings.json")), false);
+});
+
+test("without --team, a fork's team/ folder is the team layer", (t) => {
+  const box = sandbox(t);
+  const repo = forkWithTeam(t, { outputStyle: "Explanatory" });
+  const result = box.run([], { team: null, install: path.join(repo, "scripts", "install.mjs") });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(box.json("settings.json").outputStyle, "Explanatory");
+  assert.match(box.read("CLAUDE.md"), /setup-fork-[^/\n]*\/team\/CLAUDE\.md/);
+});
+
+test("--pull with a team folder other than the installed one stops and changes nothing", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  const team = teamLayer(t, { permissions: { deny: ["Bash(team *)"] } });
+  box.run(["--profile", profile], { team });
+  const before = fs.readFileSync(path.join(profile, "settings.json"), "utf8");
+  const result = box.run(["--pull"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--team/);
+  const withoutTeam = box.run(["--pull", "--no-team"], { team: null });
+  assert.equal(withoutTeam.status, 1);
+  assert.match(withoutTeam.stderr, /Run the installer with --no-team first/);
+  assert.equal(fs.readFileSync(path.join(profile, "settings.json"), "utf8"), before);
+});
+
+test("a relative --team path is taken from the current folder and imported by its full path", (t) => {
   const box = sandbox(t);
   const team = teamLayer(t, { outputStyle: "Explanatory" });
   const result = box.run([], { team: path.basename(team), cwd: path.dirname(team) });

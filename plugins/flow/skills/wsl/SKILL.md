@@ -6,7 +6,7 @@ user-invocable: false
 
 # Running things in WSL
 
-`~/.claude/claude-setup/machine.md` (written by the claude-setup installer) names this machine's WSL distro and what runs in it. If it says Docker and Python run on the host, or the machine is a Mac, you do not need this skill: run the commands directly. If machine.md is missing or names no distro, run the claude-setup installer (`install.ps1`) and restart Claude Code; if it still names none, Docker and Python are not set up in WSL yet.
+`~/.claude/claude-setup/machine.md` (written by the claude-setup installer) names this machine's WSL distro and what runs in it. If it says Docker and Python run on the host, or the machine is a Mac, you do not need this skill: run the commands directly. If machine.md is missing or names no distro, run the claude-setup installer (`install.ps1`) and restart Claude Code; if it still names none, Docker and Python are not set up in WSL yet. When the environment variable `FLOW_WSL_DISTRO` is set, use the distro it names instead.
 
 ## .NET tests that need Docker, or that Smart App Control blocks
 
