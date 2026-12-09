@@ -508,6 +508,9 @@ test("--pull with a team folder other than the installed one stops and changes n
   const result = box.run(["--pull"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--team/);
+  const withoutTeam = box.run(["--pull", "--no-team"], { team: null });
+  assert.equal(withoutTeam.status, 1);
+  assert.match(withoutTeam.stderr, /Run the installer with --no-team first/);
   assert.equal(fs.readFileSync(path.join(profile, "settings.json"), "utf8"), before);
 });
 

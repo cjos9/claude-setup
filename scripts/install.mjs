@@ -158,7 +158,7 @@ function pull({ claudeDir, stateDir, profile, team, config, log }) {
   }
   const installedTeam = installed ? installed.team ?? null : config.team ?? null;
   if (installedTeam !== team) {
-    throw new UserError(`--pull works with the team folder installed on this machine (${installedTeam ?? "none"}). Run the installer with --team ${team ?? "<dir>"} first.`);
+    throw new UserError(`--pull works with the team folder installed on this machine (${installedTeam ?? "none"}). Run the installer with ${team ? `--team ${team}` : "--no-team"} first.`);
   }
   const machine = readJson(path.join(stateDir, "machine.json"), null);
   const { vars, template, profileSettings, machineLines } = layers({ profile, team }, machine);
