@@ -189,6 +189,47 @@ test("a failing profile setup.mjs is a warning, not a failure", (t) => {
   assert.match(result.stdout + result.stderr, /setup\.mjs failed \(exit 3\)/);
 });
 
+test("the install reports and records the claude-setup version", (t) => {
+  const box = sandbox(t);
+  const result = box.run([]);
+  assert.equal(result.status, 0, result.stderr);
+  const version = box.json("claude-setup/installed.json").version;
+  assert.ok(version);
+  assert.match(result.stdout, new RegExp(`^claude-setup ${version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
+});
+
+test("a profile that kept the example's placeholders gets a warning, a filled-in one does not", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  const unfilled = box.run(["--profile", profile]);
+  assert.equal(unfilled.status, 0, unfilled.stderr);
+  assert.match(unfilled.stderr, /warning: .*CLAUDE\.md still has placeholders of the example/);
+  assert.match(unfilled.stderr, /<language>/);
+  fs.writeFileSync(path.join(profile, "CLAUDE.md"), "# Personal instructions\n\n- Chat with me in English.\n");
+  const filled = box.run([]);
+  assert.equal(filled.status, 0, filled.stderr);
+  assert.doesNotMatch(filled.stderr, /placeholders/);
+});
+
+test("--pull also reports the claude-setup version", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  assert.equal(box.run(["--profile", profile]).status, 0);
+  const result = box.run(["--pull"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout.split("\n")[0], /^claude-setup \S/);
+});
+
+test("a profile CLAUDE.md the placeholder check cannot read does not stop the install", (t) => {
+  const box = sandbox(t);
+  const profile = copyProfile(t);
+  fs.rmSync(path.join(profile, "CLAUDE.md"));
+  fs.mkdirSync(path.join(profile, "CLAUDE.md"));
+  const result = box.run(["--profile", profile]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Profile setup\.mjs done/);
+});
+
 test("unknown arguments exit with code 2", (t) => {
   const result = sandbox(t).run(["--bogus"]);
   assert.equal(result.status, 2);

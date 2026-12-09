@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { BEGIN, END, importLine, importTarget, updateManagedBlock } from "../scripts/lib/claude-md.mjs";
+import { BEGIN, END, importLine, importTarget, unfilledPlaceholders, updateManagedBlock } from "../scripts/lib/claude-md.mjs";
 
 test("imports under the home directory use ~ and forward slashes", () => {
   assert.equal(importLine("C:\\Users\\me\\dev\\setup\\template\\CLAUDE.md", "C:\\Users\\me"), "@~/dev/setup/template/CLAUDE.md");
@@ -57,4 +57,12 @@ test("a second complete block is removed with its imports", () => {
 test("an unclosed begin marker above the block keeps the text below it", () => {
   const text = `${BEGIN}\n# my notes\n${BEGIN}\n@~/old.md\n${END}\n`;
   assert.equal(updateManagedBlock(text, ["@~/new.md"]), `# my notes\n${BEGIN}\n@~/new.md\n${END}\n`);
+});
+
+test("placeholder lines of the example that a profile kept unchanged are reported", () => {
+  const example = "# Personal instructions\n\n- Chat with me in <language>. Code is in English.\n\n- <Rules that hold in every project.>\n- Be brief.\n";
+  assert.deepEqual(unfilledPlaceholders(example, example), ["- Chat with me in <language>. Code is in English.", "- <Rules that hold in every project.>"]);
+  const filled = "# Personal instructions\r\n\r\n- Chat with me in German. Code is in English.\r\n  - <Rules that hold in every project.>\r\n- Be brief.\r\n";
+  assert.deepEqual(unfilledPlaceholders(filled, example), ["- <Rules that hold in every project.>"]);
+  assert.deepEqual(unfilledPlaceholders("- Chat with me in German.\n- Be brief.\n", example), []);
 });

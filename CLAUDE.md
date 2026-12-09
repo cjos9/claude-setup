@@ -5,7 +5,7 @@ A generic Claude Code setup for Windows, macOS and Linux: `template/` (settings 
 ## Commands
 
 - Tests: `node --test` in the repo root (CI runs them on Windows, macOS and Linux). Plugin check: `claude plugin validate .` (marketplace) and `claude plugin validate plugins/flow`. `.claude/flow.json`'s `test` runs both; its `check`, which the Stop hook runs, is `node --test` alone.
-- Release: no CI job publishes or deploys; machines pick up `main` through `git pull` and the installer.
+- Release: no CI job publishes or deploys. Releases are annotated tags `vMAJOR.MINOR.PATCH` on `main` with a GitHub release (`gh release create <tag> --generate-notes`), cut by the user after a merge; machines check out a tag or follow `main`, then run the installer. `plugin.json` has no `version`: the installer refreshes the plugin by commit.
 - Apply a change: commit, run `install.ps1` (Windows) or `./install.sh` (macOS, Linux); both call `scripts/install.mjs`, which merges settings and refreshes the cached plugin. Then restart Claude Code. Claude Code runs the plugin from a copy in `~/.claude/plugins/cache`, never from this folder.
 - Try plugin changes without installing: `claude --plugin-dir plugins/flow`.
 
