@@ -445,6 +445,13 @@ test("a team layer sits between template and profile in settings.json and CLAUDE
   assert.match(box.read("CLAUDE.md"), /begin -->\n@.*template\/CLAUDE\.md\n@.*setup-team-[^/\n]*\/CLAUDE\.md\n@.*setup-profile-[^/\n]*\/CLAUDE\.md\n@~\/\.claude\/claude-setup\/machine\.md\n/);
 });
 
+test("installed.json records the checkout the installer runs from", (t) => {
+  const box = sandbox(t);
+  const result = box.run([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(box.json("claude-setup/installed.json").repo, ROOT);
+});
+
 test("the team folder is remembered, so later runs need no --team", (t) => {
   const box = sandbox(t);
   const team = teamLayer(t, {});
