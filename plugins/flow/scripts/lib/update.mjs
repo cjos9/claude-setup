@@ -25,9 +25,13 @@ export function compareReleases(a, b) {
 
 const highest = (tags) => tags.filter((tag) => parseRelease(tag)).sort(compareReleases).at(-1) ?? null;
 
-// `git ls-remote --tags --refs` prints "<sha>\trefs/tags/<tag>" per line.
-export function latestRelease(lsRemoteOutput) {
-  return highest([...lsRemoteOutput.matchAll(/\trefs\/tags\/(\S+)/g)].map(([, tag]) => tag));
+// `git ls-remote --tags` lists annotated tags twice; the "^{}" line names the commit.
+export function remoteReleaseCommits(lsRemoteOutput) {
+  const commits = new Map();
+  for (const [, sha, tag, peeled] of lsRemoteOutput.matchAll(/^(\S+)\trefs\/tags\/([^\s^]+)(\^\{\})?$/gm)) {
+    if (parseRelease(tag) && (peeled || !commits.has(tag))) commits.set(tag, sha);
+  }
+  return commits;
 }
 
 export function highestTag(tagListOutput) {
@@ -68,7 +72,7 @@ export function writeJsonFile(file, value) {
 // terminal nor through an askpass dialog or ssh. A custom ssh command (GIT_SSH, GIT_SSH_COMMAND,
 // core.sshCommand) is kept as it is.
 export function gitEnv(env, hasSshCommandConfig) {
-  const result = { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never" };
+  const result = { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never", GIT_OPTIONAL_LOCKS: "0" };
   if (!env.GIT_SSH && !env.GIT_SSH_COMMAND && !hasSshCommandConfig) result.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
   return result;
 }
@@ -118,26 +122,45 @@ export function installedRelease(git) {
   return checkout.mode && checkout.current ? { mode: checkout.mode, current: checkout.current } : null;
 }
 
+// The newest releases on the remote: of all its release tags, and of those the checkout's upstream
+// contains (only when asked; it needs the upstream fetched). null when the remote cannot be listed.
+function newestOnRemote(git, remote, { onUpstream }) {
+  const listed = git("ls-remote", "--tags", remote);
+  if (!listed.ok) return null;
+  const commits = remoteReleaseCommits(listed.stdout);
+  const tags = [...commits.keys()].sort(compareReleases).reverse();
+  const latestOnMain = onUpstream ? tags.find((tag) => git("merge-base", "--is-ancestor", commits.get(tag), "@{upstream}").ok) ?? null : null;
+  return { latest: tags[0] ?? null, latestOnMain };
+}
+
+// Runs in the background. A main checkout fetches its branches, without tags, to learn which
+// releases its upstream contains.
 export function refreshCache(repo, dir, { git = gitRunner(repo), now = Date.now() } = {}) {
   const file = path.join(dir, CACHE_FILE);
   const remote = pickRemote(git);
-  const listed = remote ? git("ls-remote", "--tags", "--refs", remote) : { ok: false };
-  const latest = listed.ok ? latestRelease(listed.stdout) : readJsonFile(file)?.latest ?? null;
-  const cache = { checkedAt: now, latest };
+  const onUpstream = inspectCheckout(git).mode === "main";
+  if (remote && onUpstream) git("fetch", "--quiet", "--no-tags", remote);
+  const newest = remote ? newestOnRemote(git, remote, { onUpstream }) : null;
+  const old = readJsonFile(file);
+  const cache = { checkedAt: now, latest: newest ? newest.latest : old?.latest ?? null, latestOnMain: newest ? newest.latestOnMain : old?.latestOnMain ?? null };
   writeJsonFile(file, cache);
   return cache;
 }
 
+// The remote is the truth: releases come from ls-remote, and tags the maintainer moved are fetched
+// over the old ones (--force).
 export function updateStatus(repo, { git = repo ? gitRunner(repo) : null } = {}) {
   const status = (fields) => ({ repo, mode: null, current: null, latest: null, canUpdate: false, reason: null, detail: null, ...fields });
   if (!repo || !fs.existsSync(repo) || !git("rev-parse", "--git-dir").ok) return status({ reason: "no-repo" });
   const remote = pickRemote(git);
-  const fetched = remote ? git("fetch", "--tags", "--quiet", remote) : { ok: false, stderr: "the checkout has no remote" };
+  const fetched = remote ? git("fetch", "--tags", "--force", "--quiet", remote) : { ok: false, stderr: "the checkout has no remote" };
   if (!fetched.ok) return status({ reason: "fetch-failed", detail: fetched.stderr.trim() || "git fetch failed" });
-  const latest = highestTag(git("tag", "--list", "v*").stdout);
   const checkout = inspectCheckout(git);
-  if (checkout.reason) return status({ latest, reason: checkout.reason });
+  const newest = newestOnRemote(git, remote, { onUpstream: checkout.mode === "main" });
+  if (!newest) return status({ reason: "fetch-failed", detail: "git ls-remote failed" });
+  if (checkout.reason) return status({ latest: newest.latest, reason: checkout.reason });
   const { mode, current } = checkout;
+  const latest = mode === "main" ? newest.latestOnMain : newest.latest;
   if (!latest || (current && compareReleases(latest, current) <= 0)) return status({ mode, current, latest, reason: "up-to-date" });
   return status({ mode, current, latest, canUpdate: true });
 }

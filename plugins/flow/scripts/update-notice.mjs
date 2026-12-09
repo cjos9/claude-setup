@@ -35,11 +35,12 @@ if (process.argv[2] === "--refresh") {
     if (process.env.FLOW_UPDATE_CHECK === "off") return null;
     const checkout = repo();
     if (!checkout) return null;
-    const current = installedRelease(gitRunner(checkout))?.current;
-    if (!current) return null;
+    const installed = installedRelease(gitRunner(checkout));
+    if (!installed) return null;
     const cache = readJsonFile(path.join(dir, CACHE_FILE));
     if (isStale(cache, Date.now())) refreshInBackground();
-    const notice = noticeText(current, cache?.latest ?? null);
+    // A main checkout can only fast-forward to releases its upstream contains.
+    const notice = noticeText(installed.current, (installed.mode === "main" ? cache?.latestOnMain : cache?.latest) ?? null);
     return notice ? JSON.stringify({ systemMessage: notice }) : null;
   });
 }

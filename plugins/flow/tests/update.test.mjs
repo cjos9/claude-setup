@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { CACHE_FILE, applyUpdate, compareReleases, gitEnv, gitRunner, installedRelease, isStale, latestRelease, noticeText, parseRelease, readJsonFile, refreshCache, updateStatus, writeJsonFile } from "../scripts/lib/update.mjs";
+import { CACHE_FILE, applyUpdate, compareReleases, gitEnv, gitRunner, installedRelease, isStale, noticeText, parseRelease, readJsonFile, refreshCache, remoteReleaseCommits, updateStatus, writeJsonFile } from "../scripts/lib/update.mjs";
 import { removeDir, runScript, tempRepo } from "./helpers.mjs";
 
 test("only plain vMAJOR.MINOR.PATCH tags are releases", () => {
@@ -19,10 +19,10 @@ test("releases compare numerically", () => {
   assert.equal(compareReleases("v1.2.0", "v1.2.0"), 0);
 });
 
-test("the highest release wins among ls-remote lines, others are ignored", () => {
-  const out = "a\trefs/tags/v1.9.0\nb\trefs/tags/v1.10.0\r\nc\trefs/tags/v2.0.0-rc1\nd\trefs/tags/nightly\n";
-  assert.equal(latestRelease(out), "v1.10.0");
-  assert.equal(latestRelease(""), null);
+test("ls-remote lines give each release tag's commit, the peeled one for annotated tags", () => {
+  const out = "t1\trefs/tags/v1.9.0\nc1\trefs/tags/v1.9.0^{}\nc2\trefs/tags/v1.10.0\r\nx\trefs/tags/v2.0.0-rc1\ny\trefs/tags/nightly\n";
+  assert.deepEqual([...remoteReleaseCommits(out)], [["v1.9.0", "c1"], ["v1.10.0", "c2"]]);
+  assert.deepEqual([...remoteReleaseCommits("")], []);
 });
 
 test("a cache is stale when missing, malformed or older than a day", () => {
@@ -111,7 +111,7 @@ test("refreshing the cache records the newest release on the remote", (t) => {
   const box = releaseSetup(t);
   box.release("v1.1.0");
   const result = refreshCache(box.clone, box.state, { now: 1234 });
-  assert.deepEqual(result, { checkedAt: 1234, latest: "v1.1.0" });
+  assert.deepEqual(result, { checkedAt: 1234, latest: "v1.1.0", latestOnMain: null });
   assert.deepEqual(readJsonFile(path.join(box.state, CACHE_FILE)), result);
 });
 
@@ -119,7 +119,7 @@ test("an unreachable remote still records the check time and keeps the last know
   const box = releaseSetup(t);
   writeJsonFile(path.join(box.state, CACHE_FILE), { checkedAt: 1, latest: "v1.0.0" });
   execFileSync("git", ["-C", box.clone, "remote", "set-url", "origin", path.join(box.bare, "..", "gone.git")]);
-  assert.deepEqual(refreshCache(box.clone, box.state, { now: 5000 }), { checkedAt: 5000, latest: "v1.0.0" });
+  assert.deepEqual(refreshCache(box.clone, box.state, { now: 5000 }), { checkedAt: 5000, latest: "v1.0.0", latestOnMain: null });
 });
 
 test("the status says whether an update can be installed, and why not", (t) => {
@@ -196,6 +196,35 @@ test("a main checkout is fast-forwarded to the new release and keeps following m
   assert.equal(git("symbolic-ref", "--short", "HEAD").stdout.trim(), "main");
 });
 
+test("a background refresh of a main checkout learns which releases its upstream contains", (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  assert.deepEqual(refreshCache(box.mainClone, box.state, { now: 1 }), { checkedAt: 1, latest: "v1.1.0", latestOnMain: "v1.1.0" });
+  assert.equal(execFileSync("git", ["-C", box.mainClone, "tag", "--list", "v1.1.0"], { encoding: "utf8" }), "", "the background refresh leaves local tags alone");
+});
+
+test("a tag deleted on the remote, or made only locally, is not offered", (t) => {
+  const box = releaseSetup(t);
+  box.release("v9.0.0");
+  assert.equal(updateStatus(box.clone).latest, "v9.0.0");
+  box.work.git("push", "-q", "origin", ":refs/tags/v9.0.0");
+  execFileSync("git", ["-C", box.clone, "tag", "v8.0.0"]);
+  assert.equal(updateStatus(box.clone).reason, "up-to-date");
+});
+
+test("a release tag the maintainer moved is fetched and installed, not reported as a failed fetch", (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  assert.equal(updateStatus(box.clone).canUpdate, true);
+  commitIn(box.work.dir, "fix the release");
+  box.work.git("tag", "-f", "-a", "v1.1.0", "-m", "v1.1.0");
+  box.work.git("push", "-q", "-f", "origin", "main", "v1.1.0");
+  const status = updateStatus(box.clone);
+  assert.deepEqual([status.canUpdate, status.reason], [true, null], status.detail);
+  assert.equal(applyUpdate(box.clone, "v1.1.0", { runInstaller: () => ({ status: 0 }) }).ok, true);
+  assert.equal(box.git("rev-parse", "HEAD").stdout, box.work.git("rev-parse", "v1.1.0^{commit}"));
+});
+
 test("a main checkout with local commits, or one that already has the newest tag, gets no update", (t) => {
   const box = releaseSetup(t);
   box.release("v1.1.0");
@@ -218,9 +247,10 @@ test("a release tag off main stops a main checkout's update before anything move
   const before = git("rev-parse", "HEAD").stdout;
   let ran = false;
   const result = applyUpdate(box.mainClone, "v1.1.0", { runInstaller: () => ((ran = true), { status: 0 }) });
-  assert.deepEqual([result.ok, result.step], [false, "merge"]);
-  assert.match(result.output, /v1\.1\.0 is not on the branch this checkout follows/);
+  assert.deepEqual([result.ok, result.step, result.output], [false, "status", "up-to-date"]);
   assert.equal(git("rev-parse", "HEAD").stdout, before, "main did not move");
+  assert.equal(updateStatus(box.mainClone).reason, "up-to-date", "a tag off main is not offered");
+  assert.deepEqual(refreshCache(box.mainClone, box.state, { now: 1 }), { checkedAt: 1, latest: "v1.1.0", latestOnMain: "v1.0.0" });
   assert.equal(ran, false);
 });
 
@@ -230,6 +260,7 @@ test("git never asks for credentials, and a custom ssh command is kept", () => {
   assert.equal(env.GCM_INTERACTIVE, "never");
   assert.equal(env.GIT_ASKPASS, "");
   assert.equal(env.SSH_ASKPASS_REQUIRE, "never");
+  assert.equal(env.GIT_OPTIONAL_LOCKS, "0", "git status in the hook never takes the index lock");
   assert.equal(env.GIT_SSH_COMMAND, "ssh -o BatchMode=yes");
   assert.equal(gitEnv({ GIT_SSH_COMMAND: "ssh -i key" }, false).GIT_SSH_COMMAND, "ssh -i key");
   assert.equal(gitEnv({ GIT_SSH: "plink" }, false).GIT_SSH_COMMAND, undefined);
@@ -277,8 +308,8 @@ test("a stale cache is refreshed in the background without holding up the sessio
 
 test("a main checkout gets the notice too", (t) => {
   const box = releaseSetup(t);
-  const result = sessionStart(box, { cache: { checkedAt: Date.now(), latest: "v1.1.0" }, installed: { repo: box.mainClone } });
-  assert.deepEqual(JSON.parse(result.stdout), { systemMessage: noticeText("v1.0.0", "v1.1.0") });
+  const result = sessionStart(box, { cache: { checkedAt: Date.now(), latest: "v1.2.0", latestOnMain: "v1.1.0" }, installed: { repo: box.mainClone } });
+  assert.deepEqual(JSON.parse(result.stdout), { systemMessage: noticeText("v1.0.0", "v1.1.0") }, "a main checkout counts only releases on main");
 });
 
 test("broken hook input lets the session start without output", (t) => {
