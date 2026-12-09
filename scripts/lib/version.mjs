@@ -11,7 +11,8 @@ function runGit(args) {
 }
 
 const samePath = (a, b, platform) => {
-  const norm = (p) => path.resolve(p).replace(/[\\/]+$/, "");
+  const paths = platform === "win32" ? path.win32 : path.posix;
+  const norm = (p) => paths.resolve(p).replace(/[\\/]+$/, "");
   return platform === "win32" ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 };
 
