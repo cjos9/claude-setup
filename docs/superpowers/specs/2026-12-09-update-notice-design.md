@@ -13,7 +13,7 @@ When the maintainer tags a new release, colleagues who use the setup should lear
 ## Non-goals
 
 - No automatic install without a confirmation.
-- No notice and no update for a checkout that is not exactly on a release tag: `main`, a branch, commits past a tag or uncommitted changes (`git describe` with `-N-g…` or `-dirty`). That is a maintainer's or a hacker's checkout.
+- No notice and no update for a checkout on any other branch than the remote's default branch, with uncommitted changes, or with commits the remote does not have. That is a maintainer's or a hacker's checkout.
 - Profile and team repositories are not pulled.
 - No restart of Claude Code (impossible from inside the session).
 
@@ -30,18 +30,25 @@ When the maintainer tags a new release, colleagues who use the setup should lear
 
 Dialog: the notice points to `/flow:update`, which the user starts (picked). Claude asking on its own at the first message of a session was dropped: it interrupts the task the user came for.
 
+## Two kinds of checkout
+
+A fresh clone stands on `main`, so most colleagues follow `main`; others check out a release tag.
+
+- **Release checkout**: a detached HEAD exactly on a release tag. The update checks out the newest tag.
+- **Main checkout**: the remote's default branch, tracking it, without local commits or changes. Its installed release is the highest release tag contained in HEAD. The notice comes when the remote has a higher release tag; the update is `git pull --ff-only` (a fast-forward of the branch to its upstream), so the checkout keeps following `main`. A maintainer who tags their own `main` has the tag in HEAD and gets no notice.
+
 ## Design
 
 - **SessionStart hook** `plugins/flow/scripts/update-notice.mjs` (fails open like every hook: exit 0, no output on error).
   - Off with `FLOW_UPDATE_CHECK=off`, like `FLOW_NOTIFY`.
   - Finds the checkout: `repo` in `~/.claude/claude-setup/installed.json`, which the installer starts writing. Without it, no notice until the next install.
-  - Reads the checked-out version with `git describe --tags --match "v[0-9]*" --dirty` (local, fast). Only a plain `vMAJOR.MINOR.PATCH` counts.
+  - Reads the installed release locally (no network): for a release checkout the tag itself, for a main checkout the highest release tag merged into HEAD. Only a plain `vMAJOR.MINOR.PATCH` counts.
   - Reads the cache `~/.claude/claude-setup/update-check.json` (`checkedAt`, `remote`, `latest`). If it is missing or older than 24 hours, spawns itself detached with `--refresh` and returns at once.
   - If `latest` is a higher `vMAJOR.MINOR.PATCH` than the checked-out one, prints the notice as `systemMessage`.
 - **Refresh** (`--refresh`): `git ls-remote --tags --refs <remote>` with `GIT_TERMINAL_PROMPT=0` and a time limit, picks the highest `vMAJOR.MINOR.PATCH`, writes the cache. On failure it writes `checkedAt` anyway, so an offline machine retries the next day, not at every start. The remote is the one `lib/forge.mjs` picks.
 - **Script** `plugins/flow/scripts/update.mjs`:
-  - `status`: JSON with `current`, `latest`, `canUpdate` and a `reason` when it cannot (not on a tag, uncommitted changes, no newer tag, no `repo`). Fetches tags first, so it does not depend on the cache.
-  - `apply <tag>`: checks the same conditions again, `git fetch --tags`, `git checkout <tag>`, runs `scripts/install.mjs` from the checkout (the installer remembers profile and team), then removes the cache. A failed step stops and reports it; the checkout stays on the old tag if the switch did not happen.
+  - `status`: JSON with `mode` (`release` or `main`), `current`, `latest`, `canUpdate` and a `reason` when it cannot (other branch or commits past a tag, uncommitted changes, local commits, no newer tag, no `repo`). Fetches first, so it does not depend on the cache.
+  - `apply <tag>`: checks the same conditions again; a release checkout runs `git checkout <tag>`, a main checkout `git merge --ff-only <upstream>` and then needs `<tag>` in HEAD; then runs `scripts/install.mjs` from the checkout (the installer remembers profile and team), then removes the cache. A failed step stops and reports it; the checkout stays on the old tag if the switch did not happen.
 - **Skill** `plugins/flow/skills/update/SKILL.md`, `disable-model-invocation: true`: runs `status`; shows the changes (release notes through `gh`/`glab` when signed in, else `git log --oneline <current>..<latest>`), highlights a major release; asks yes or no; on yes runs `apply` and shows the installer's output; ends with "restart Claude Code". After a major release it reminds the user to read what they have to do.
 - **Installer**: writes `repo` into `installed.json`.
 - **Docs**: README (the notice, `/flow:update`, `FLOW_UPDATE_CHECK`), the Versions section.
