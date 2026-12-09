@@ -19,10 +19,12 @@ function sandbox(t, machine = MAC) {
   // unless the test brings its own, and `team: null` leaves --team out.
   const noTeam = path.join(home, "no-team");
   fs.mkdirSync(noTeam);
+  // A CLAUDE_SETUP_TEAM left in the developer's shell must not reach the installer either.
+  const { CLAUDE_SETUP_TEAM, ...hostEnv } = process.env;
   const run = (args, { cwd = ROOT, fake = true, team = noTeam, install = INSTALL, env = {} } = {}) => spawnSync(process.execPath, [install, "--no-plugins", ...(team ? ["--team", team] : []), ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, HOME: home, USERPROFILE: home, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}), ...env },
+    env: { ...hostEnv, HOME: home, USERPROFILE: home, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}), ...env },
   });
   const read = (file) => fs.readFileSync(path.join(home, ".claude", file), "utf8");
   return { home, run, read, json: (file) => JSON.parse(read(file)) };
