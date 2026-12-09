@@ -131,7 +131,7 @@ You:
 git switch main && git pull
 ```
 
-Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code.
+Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code. On a release tag, a session tells you when a newer release exists, and `/flow:update` installs it.
 
 ### Step 2: Start a session for the task
 
@@ -259,6 +259,7 @@ The file is shared by every machine that works on the repository, so write comma
 | Variable | Effect |
 | --- | --- |
 | `FLOW_NOTIFY=off` | No desktop notifications when Claude waits for you |
+| `FLOW_UPDATE_CHECK=off` | No check for newer claude-setup releases and no notice at session start |
 | `FLOW_WSL_DISTRO=<name>` | On Windows, `runIn: "linux"` commands and the `wsl` skill use this WSL distro instead of the one the installer detected |
 
 Set them in the shell that starts Claude Code, or for every session in your profile's `settings.json`, for example `"env": { "FLOW_NOTIFY": "off" }`.
@@ -316,6 +317,7 @@ After the next install, Claude Code adds the marketplace and installs the plugin
 | `/code-review`, `/simplify`, `/security-review` | Built-in reviews of the current diff |
 | `/permissions` → Recently denied | See and retry what auto mode blocked |
 | `claude auto-mode config` | Show the classifier's effective rules |
+| `/flow:update` | Install the newest claude-setup release (see [Versions](#versions)) |
 
 ### Versions
 
@@ -329,6 +331,8 @@ Releases are git tags `vMAJOR.MINOR.PATCH` on `main`, each with release notes on
 | Follow the newest state | `git switch main`, then `git pull`; run the installer and restart Claude Code |
 
 The installer installs the `flow` plugin from the checked-out commit.
+
+When the checkout is on a release tag, the `flow` plugin checks the remote for newer release tags, at most once a day and in the background, so a session start never waits for it. Once there is one, sessions start with a line such as `claude-setup v1.3.0 is available (installed v1.2.0): /flow:update`; for a new major version it adds that the release asks you to act. `/flow:update` shows the release notes (or the commits between the two tags without a signed-in `gh` or `glab`), asks whether to install, then checks the tag out and runs the installer. Restart Claude Code afterwards. A checkout on `main`, on another branch, with commits past a tag or with uncommitted changes gets no notice; update it with git. `FLOW_UPDATE_CHECK=off` turns the check off.
 
 To publish a release, the maintainer tags a commit on `main` after its pull request is merged and creates the release with generated notes:
 
