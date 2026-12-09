@@ -107,4 +107,7 @@ test("update runs only when the user starts it, asks first and installs through 
   assert.match(text, /^disable-model-invocation: true$/m);
   for (const needle of ['update.mjs" status', 'update.mjs" apply', "restart Claude Code"]) assert.ok(text.includes(needle), needle);
   assert.ok(text.indexOf("Ask") < text.indexOf('update.mjs" apply'), "it asks before it installs");
+  for (const reason of ["up-to-date", "local-changes", "local-commits", "not-on-release", "fetch-failed", "no-repo"]) assert.ok(text.includes(`\`${reason}\``), reason);
+  assert.ok(text.includes('cd "<repo>" && gh release view'), "release notes come from the claude-setup checkout, not the current project");
+  assert.match(text, /step is `install`.*installer again/s);
 });

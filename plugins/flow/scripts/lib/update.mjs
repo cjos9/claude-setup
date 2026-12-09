@@ -64,27 +64,59 @@ export function writeJsonFile(file, value) {
   fs.renameSync(temp, file);
 }
 
-// git in the checkout. Calls that reach the remote must never wait for credentials.
+// The environment for git calls that may reach the remote: no prompt of any kind, neither in the
+// terminal nor through an askpass dialog or ssh. A custom ssh command (GIT_SSH, GIT_SSH_COMMAND,
+// core.sshCommand) is kept as it is.
+export function gitEnv(env, hasSshCommandConfig) {
+  const result = { ...env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never" };
+  if (!env.GIT_SSH && !env.GIT_SSH_COMMAND && !hasSshCommandConfig) result.GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
+  return result;
+}
+
 export function gitRunner(repo) {
-  return (...args) => {
-    const result = spawnSync("git", ["-C", repo, ...args], {
-      encoding: "utf8",
-      timeout: 30000,
-      windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
-    });
+  const call = (env, args) => {
+    const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 30000, windowsHide: true, env });
     return { ok: result.status === 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+  };
+  let env = null;
+  return (...args) => {
+    env ??= gitEnv(process.env, call(process.env, ["config", "--get", "core.sshCommand"]).ok);
+    return call(env, args);
   };
 }
 
-// The release the checkout is on: a detached HEAD exactly at a release tag, without local changes.
-export function currentRelease(git) {
-  if (git("symbolic-ref", "--quiet", "HEAD").ok) return null;
-  const described = git("describe", "--tags", "--match", "v[0-9]*", "--dirty");
-  return described.ok ? (parseRelease(described.stdout.trim()) ? described.stdout.trim() : null) : null;
+const hasLocalChanges = (git) => git("status", "--porcelain", "--untracked-files=no").stdout.trim() !== "";
+
+// The branch a main checkout follows: the remote's default branch, as the clone recorded it
+// (refs/remotes/<remote>/HEAD), else main or master.
+function followsDefaultBranch(git, branch, upstream) {
+  const [remote, ...rest] = upstream.split("/");
+  if (rest.join("/") !== branch) return false;
+  const head = git("symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`);
+  return head.ok ? head.stdout.trim() === upstream : ["main", "master"].includes(branch);
 }
 
-const hasLocalChanges = (git) => git("status", "--porcelain", "--untracked-files=no").stdout.trim() !== "";
+// Why a checkout is neither a release checkout nor a main checkout, or what it is. Local only.
+function inspectCheckout(git) {
+  if (hasLocalChanges(git)) return { reason: "local-changes" };
+  const branch = git("symbolic-ref", "--quiet", "--short", "HEAD");
+  if (!branch.ok) {
+    const described = git("describe", "--tags", "--exact-match", "--match", "v[0-9]*");
+    const tag = described.ok ? described.stdout.trim() : "";
+    return parseRelease(tag) ? { mode: "release", current: tag } : { reason: "not-on-release" };
+  }
+  const upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
+  if (!upstream.ok || !followsDefaultBranch(git, branch.stdout.trim(), upstream.stdout.trim())) return { reason: "not-on-release" };
+  if (git("rev-list", "--count", "@{upstream}..HEAD").stdout.trim() !== "0") return { reason: "local-commits" };
+  return { mode: "main", current: highestTag(git("tag", "--merged", "HEAD", "--list", "v*").stdout) };
+}
+
+// The release a checkout runs: a release checkout's tag, or the highest release tag a main
+// checkout contains. null for any other checkout.
+export function installedRelease(git) {
+  const checkout = inspectCheckout(git);
+  return checkout.mode && checkout.current ? { mode: checkout.mode, current: checkout.current } : null;
+}
 
 export function refreshCache(repo, dir, { git = gitRunner(repo), now = Date.now() } = {}) {
   const file = path.join(dir, CACHE_FILE);
@@ -97,28 +129,45 @@ export function refreshCache(repo, dir, { git = gitRunner(repo), now = Date.now(
 }
 
 export function updateStatus(repo, { git = repo ? gitRunner(repo) : null } = {}) {
-  const status = (fields) => ({ repo, current: null, latest: null, canUpdate: false, reason: null, ...fields });
+  const status = (fields) => ({ repo, mode: null, current: null, latest: null, canUpdate: false, reason: null, detail: null, ...fields });
   if (!repo || !fs.existsSync(repo) || !git("rev-parse", "--git-dir").ok) return status({ reason: "no-repo" });
   const remote = pickRemote(git);
-  if (remote) git("fetch", "--tags", "--quiet", remote);
+  const fetched = remote ? git("fetch", "--tags", "--quiet", remote) : { ok: false, stderr: "the checkout has no remote" };
+  if (!fetched.ok) return status({ reason: "fetch-failed", detail: fetched.stderr.trim() || "git fetch failed" });
   const latest = highestTag(git("tag", "--list", "v*").stdout);
-  if (hasLocalChanges(git)) return status({ latest, reason: "local-changes" });
-  const current = currentRelease(git);
-  if (!current) return status({ latest, reason: "not-on-release" });
-  if (!latest || compareReleases(latest, current) <= 0) return status({ current, latest, reason: "up-to-date" });
-  return status({ current, latest, canUpdate: true });
+  const checkout = inspectCheckout(git);
+  if (checkout.reason) return status({ latest, reason: checkout.reason });
+  const { mode, current } = checkout;
+  if (!latest || (current && compareReleases(latest, current) <= 0)) return status({ mode, current, latest, reason: "up-to-date" });
+  return status({ mode, current, latest, canUpdate: true });
 }
 
 const installWith = (repo) => spawnSync(process.execPath, [path.join(repo, "scripts", "install.mjs")], { stdio: "inherit", windowsHide: true });
 
+// A release checkout switches to the tag; a main checkout fast-forwards to its upstream, which must
+// then contain the tag.
+function moveTo(git, mode, tag) {
+  if (mode === "release") {
+    const checkout = git("checkout", "--quiet", "--detach", `refs/tags/${tag}`);
+    return checkout.ok ? null : { step: "checkout", output: checkout.stderr.trim() };
+  }
+  const merged = git("merge", "--ff-only", "--quiet", "@{upstream}");
+  if (!merged.ok) return { step: "merge", output: merged.stderr.trim() };
+  if (!git("merge-base", "--is-ancestor", `refs/tags/${tag}`, "HEAD").ok) return { step: "merge", output: `${tag} is not on the branch this checkout follows` };
+  return null;
+}
+
 export function applyUpdate(repo, tag, { git = gitRunner(repo), runInstaller = installWith } = {}) {
   const status = updateStatus(repo, { git });
   if (!status.canUpdate || status.latest !== tag) {
-    return { ok: false, step: "status", output: status.reason ?? `the newest release is ${status.latest}, not ${tag}` };
+    return { ok: false, step: "status", output: [status.reason, status.detail].filter(Boolean).join(": ") || `the newest release is ${status.latest}, not ${tag}` };
   }
-  const checkout = git("checkout", "--quiet", tag);
-  if (!checkout.ok) return { ok: false, step: "checkout", output: checkout.stderr.trim() };
+  const failed = moveTo(git, status.mode, tag);
+  if (failed) return { ok: false, ...failed };
   const installed = runInstaller(repo);
-  if (installed.status !== 0) return { ok: false, step: "install", output: `the installer exited with ${installed.status}` };
-  return { ok: true, step: null, output: `checked out ${tag} and ran the installer` };
+  if (installed.status !== 0) {
+    const how = installed.status === null ? `signal ${installed.signal}` : `exit ${installed.status}`;
+    return { ok: false, step: "install", output: `${tag} is checked out, but its installer failed (${how}): run install.ps1 or ./install.sh in ${repo} again` };
+  }
+  return { ok: true, step: null, output: `${tag} is checked out and installed` };
 }
