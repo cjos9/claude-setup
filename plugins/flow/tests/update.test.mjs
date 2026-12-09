@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { CACHE_FILE, applyUpdate, compareReleases, currentRelease, gitRunner, isStale, latestRelease, noticeText, parseRelease, readJsonFile, refreshCache, updateStatus, writeJsonFile } from "../scripts/lib/update.mjs";
-import { removeDir, tempRepo } from "./helpers.mjs";
+import { removeDir, runScript, tempRepo } from "./helpers.mjs";
 
 test("only plain vMAJOR.MINOR.PATCH tags are releases", () => {
   assert.deepEqual(parseRelease("v1.10.0"), [1, 10, 0]);
@@ -145,4 +146,56 @@ test("a failing installer is reported as the install step", (t) => {
   box.release("v1.1.0");
   const result = applyUpdate(box.clone, "v1.1.0", { runInstaller: () => ({ status: 1 }) });
   assert.deepEqual([result.ok, result.step], [false, "install"]);
+});
+
+const PLUGIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// The hook as Claude Code runs it, with the state folder of the release setup.
+function sessionStart(box, { cache, installed = { repo: box.clone }, env = {}, input = { hook_event_name: "SessionStart", source: "startup" } } = {}) {
+  fs.mkdirSync(box.state, { recursive: true });
+  if (installed) writeJsonFile(path.join(box.state, "installed.json"), installed);
+  if (cache) writeJsonFile(path.join(box.state, CACHE_FILE), cache);
+  return runScript("update-notice.mjs", input, { FLOW_STATE_DIR: box.state, ...env });
+}
+
+test("the session start shows the notice when the cache knows a newer release", (t) => {
+  const box = releaseSetup(t);
+  const result = sessionStart(box, { cache: { checkedAt: Date.now(), latest: "v1.1.0" } });
+  assert.equal(result.status, 0);
+  assert.deepEqual(JSON.parse(result.stdout), { systemMessage: noticeText("v1.0.0", "v1.1.0") });
+});
+
+test("no notice when the check is off, the checkout has local changes, or the checkout is unknown", (t) => {
+  const box = releaseSetup(t);
+  const cache = { checkedAt: Date.now(), latest: "v1.1.0" };
+  assert.equal(sessionStart(box, { cache, env: { FLOW_UPDATE_CHECK: "off" } }).stdout, "");
+  for (const installed of [{}, { repo: path.join(box.state, "gone") }]) {
+    const result = sessionStart(box, { cache, installed });
+    assert.deepEqual([result.status, result.stdout], [0, ""], JSON.stringify(installed));
+  }
+  fs.writeFileSync(path.join(box.clone, "README.md"), "changed\n");
+  assert.equal(sessionStart(box, { cache }).stdout, "");
+});
+
+test("a stale cache is refreshed in the background without holding up the session start", async (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  const result = sessionStart(box, { cache: { checkedAt: 1, latest: "v1.0.0" } });
+  assert.deepEqual([result.status, result.stdout], [0, ""]);
+  const file = path.join(box.state, CACHE_FILE);
+  for (let i = 0; i < 100 && readJsonFile(file)?.latest !== "v1.1.0"; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(readJsonFile(file)?.latest, "v1.1.0");
+});
+
+test("broken hook input lets the session start without output", (t) => {
+  const box = releaseSetup(t);
+  const result = sessionStart(box, { cache: { checkedAt: Date.now(), latest: "v1.1.0" }, input: "not json" });
+  assert.deepEqual([result.status, result.stdout], [0, ""]);
+});
+
+test("the plugin runs the update notice at session start", () => {
+  const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, "hooks", "hooks.json"), "utf8")).hooks;
+  const command = hooks.SessionStart?.flatMap((entry) => entry.hooks).find((hook) => hook.args?.some((arg) => arg.endsWith("/scripts/update-notice.mjs")));
+  assert.ok(command, "a SessionStart hook runs update-notice.mjs");
+  assert.ok(fs.existsSync(path.join(PLUGIN, "scripts", "update-notice.mjs")));
 });

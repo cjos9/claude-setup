@@ -227,6 +227,6 @@ test("hooks.json registers every script in exec form", () => {
   const { hooks } = JSON.parse(fs.readFileSync(file, "utf8"));
   const commands = Object.values(hooks).flat().flatMap((group) => group.hooks);
   const scripts = commands.map((hook) => hook.args[0].replace("${CLAUDE_PLUGIN_ROOT}/scripts/", ""));
-  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "notify.mjs", "protect-files.mjs"]);
+  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "notify.mjs", "protect-files.mjs", "update-notice.mjs"]);
   for (const hook of commands) assert.equal(hook.command, "node");
 });
