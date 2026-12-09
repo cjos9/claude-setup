@@ -206,6 +206,24 @@ test("a main checkout with local commits, or one that already has the newest tag
   assert.equal(updateStatus(box.work.dir).reason, "up-to-date");
 });
 
+test("a release tag off main stops a main checkout's update before anything moves", (t) => {
+  const box = releaseSetup(t);
+  box.work.git("switch", "-q", "-c", "hotfix");
+  box.release("v1.1.0");
+  box.work.git("push", "-q", "origin", "hotfix");
+  box.work.git("switch", "-q", "main");
+  commitIn(box.work.dir, "work on main");
+  box.work.git("push", "-q", "origin", "main");
+  const git = gitRunner(box.mainClone);
+  const before = git("rev-parse", "HEAD").stdout;
+  let ran = false;
+  const result = applyUpdate(box.mainClone, "v1.1.0", { runInstaller: () => ((ran = true), { status: 0 }) });
+  assert.deepEqual([result.ok, result.step], [false, "merge"]);
+  assert.match(result.output, /v1\.1\.0 is not on the branch this checkout follows/);
+  assert.equal(git("rev-parse", "HEAD").stdout, before, "main did not move");
+  assert.equal(ran, false);
+});
+
 test("git never asks for credentials, and a custom ssh command is kept", () => {
   const env = gitEnv({ PATH: "/bin" }, false);
   assert.equal(env.GIT_TERMINAL_PROMPT, "0");

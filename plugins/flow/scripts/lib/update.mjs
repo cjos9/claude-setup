@@ -145,16 +145,15 @@ export function updateStatus(repo, { git = repo ? gitRunner(repo) : null } = {})
 const installWith = (repo) => spawnSync(process.execPath, [path.join(repo, "scripts", "install.mjs")], { stdio: "inherit", windowsHide: true });
 
 // A release checkout switches to the tag; a main checkout fast-forwards to its upstream, which must
-// then contain the tag.
+// contain the tag, checked before anything moves.
 function moveTo(git, mode, tag) {
   if (mode === "release") {
     const checkout = git("checkout", "--quiet", "--detach", `refs/tags/${tag}`);
     return checkout.ok ? null : { step: "checkout", output: checkout.stderr.trim() };
   }
+  if (!git("merge-base", "--is-ancestor", `refs/tags/${tag}`, "@{upstream}").ok) return { step: "merge", output: `${tag} is not on the branch this checkout follows` };
   const merged = git("merge", "--ff-only", "--quiet", "@{upstream}");
-  if (!merged.ok) return { step: "merge", output: merged.stderr.trim() };
-  if (!git("merge-base", "--is-ancestor", `refs/tags/${tag}`, "HEAD").ok) return { step: "merge", output: `${tag} is not on the branch this checkout follows` };
-  return null;
+  return merged.ok ? null : { step: "merge", output: merged.stderr.trim() };
 }
 
 export function applyUpdate(repo, tag, { git = gitRunner(repo), runInstaller = installWith } = {}) {
