@@ -43,7 +43,7 @@ A fresh clone stands on `main`, so most colleagues follow `main`; others check o
   - Off with `FLOW_UPDATE_CHECK=off`, like `FLOW_NOTIFY`.
   - Finds the checkout: `repo` in `~/.claude/claude-setup/installed.json`, which the installer starts writing. Without it, no notice until the next install.
   - Reads the installed release locally (no network): for a release checkout the tag itself, for a main checkout the highest release tag merged into HEAD. Only a plain `vMAJOR.MINOR.PATCH` counts.
-  - Reads the cache `~/.claude/claude-setup/update-check.json` (`checkedAt`, `remote`, `latest`). If it is missing or older than 24 hours, spawns itself detached with `--refresh` and returns at once.
+  - Reads the cache `~/.claude/claude-setup/update-check.json` (`checkedAt`, `latest`). If it is missing or older than 24 hours, spawns itself detached with `--refresh` and returns at once.
   - If `latest` is a higher `vMAJOR.MINOR.PATCH` than the checked-out one, prints the notice as `systemMessage`.
 - **Refresh** (`--refresh`): `git ls-remote --tags --refs <remote>` with `GIT_TERMINAL_PROMPT=0` and a time limit, picks the highest `vMAJOR.MINOR.PATCH`, writes the cache. On failure it writes `checkedAt` anyway, so an offline machine retries the next day, not at every start. The remote is the one `lib/forge.mjs` picks.
 - **Script** `plugins/flow/scripts/update.mjs`:

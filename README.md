@@ -131,7 +131,7 @@ You:
 git switch main && git pull
 ```
 
-Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code. On a release tag, a session tells you when a newer release exists, and `/flow:update` installs it.
+Once a week, also update the setup itself: in `claude-setup`, `git pull` on `main` or check out the newest release tag (see [Versions](#versions)); `git pull` in your profile repository and, if you use one, in your team repository; run the installer; restart Claude Code. Sessions tell you when a newer release exists, and `/flow:update` installs it.
 
 ### Step 2: Start a session for the task
 
@@ -332,7 +332,7 @@ Releases are git tags `vMAJOR.MINOR.PATCH` on `main`, each with release notes on
 
 The installer installs the `flow` plugin from the checked-out commit.
 
-When the checkout is on a release tag, the `flow` plugin checks the remote for newer release tags, at most once a day and in the background, so a session start never waits for it. Once there is one, sessions start with a line such as `claude-setup v1.3.0 is available (installed v1.2.0): /flow:update`; for a new major version it adds that the release asks you to act. `/flow:update` shows the release notes (or the commits between the two tags without a signed-in `gh` or `glab`), asks whether to install, then checks the tag out and runs the installer. Restart Claude Code afterwards. A checkout on `main`, on another branch, with commits past a tag or with uncommitted changes gets no notice; update it with git. `FLOW_UPDATE_CHECK=off` turns the check off.
+Sessions in any project tell you when the claude-setup checkout has a newer release: `claude-setup v1.3.0 is available (installed v1.2.0): /flow:update`, and for a new major version that the release asks you to act. The `flow` plugin checks the remote's release tags at most once a day, in the background, so a session start never waits for it. `/flow:update` shows the release notes (or the commits between the two releases without a signed-in `gh` or `glab`), asks whether to install, then moves the checkout and runs the installer: a checkout on a release tag switches to the new tag, a checkout that follows `main` is fast-forwarded and keeps following it. Restart Claude Code afterwards. A checkout on another branch, with uncommitted changes or with commits the remote does not have gets no notice; update it with git. `FLOW_UPDATE_CHECK=off` turns the check off.
 
 To publish a release, the maintainer tags a commit on `main` after its pull request is merged and creates the release with generated notes:
 
