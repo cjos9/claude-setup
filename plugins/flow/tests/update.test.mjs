@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { CACHE_FILE, applyUpdate, compareReleases, currentRelease, gitRunner, isStale, latestRelease, noticeText, parseRelease, readJsonFile, refreshCache, updateStatus, writeJsonFile } from "../scripts/lib/update.mjs";
 import { removeDir, runScript, tempRepo } from "./helpers.mjs";
 
@@ -198,4 +198,58 @@ test("the plugin runs the update notice at session start", () => {
   const command = hooks.SessionStart?.flatMap((entry) => entry.hooks).find((hook) => hook.args?.some((arg) => arg.endsWith("/scripts/update-notice.mjs")));
   assert.ok(command, "a SessionStart hook runs update-notice.mjs");
   assert.ok(fs.existsSync(path.join(PLUGIN, "scripts", "update-notice.mjs")));
+});
+
+// update.mjs as the skill runs it.
+function updateCli(box, ...args) {
+  fs.mkdirSync(box.state, { recursive: true });
+  writeJsonFile(path.join(box.state, "installed.json"), { repo: box.clone });
+  const result = spawnSync(process.execPath, [path.join(PLUGIN, "scripts", "update.mjs"), ...args], { encoding: "utf8", env: { ...process.env, FLOW_STATE_DIR: box.state } });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+test("update.mjs status prints whether an update can be installed", (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  const result = updateCli(box, "status");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { repo: box.clone, current: "v1.0.0", latest: "v1.1.0", canUpdate: true, reason: null });
+});
+
+test("update.mjs apply checks out the release, runs its installer and forgets the cached check", (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  // The new release brings its own installer; a stub stands in for it.
+  const maintainer = fs.mkdtempSync(path.join(os.tmpdir(), "flow-update-stub-"));
+  t.after(() => removeDir(maintainer));
+  execFileSync("git", ["clone", "-q", box.bare, maintainer]);
+  fs.mkdirSync(path.join(maintainer, "scripts"));
+  fs.writeFileSync(path.join(maintainer, "scripts", "install.mjs"), 'console.log("stub installer");\n');
+  for (const args of [["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "installer"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "tag", "-a", "v1.2.0", "-m", "v1.2.0"], ["push", "-q", "origin", "main", "v1.2.0"]]) {
+    execFileSync("git", ["-C", maintainer, ...args]);
+  }
+  writeJsonFile(path.join(box.state, CACHE_FILE), { checkedAt: Date.now(), latest: "v1.2.0" });
+  const result = updateCli(box, "apply", "v1.2.0");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /stub installer/);
+  assert.equal(currentRelease(box.git), "v1.2.0");
+  assert.equal(fs.existsSync(path.join(box.state, CACHE_FILE)), false);
+});
+
+test("update.mjs apply reports the step that stopped it", (t) => {
+  const box = releaseSetup(t);
+  box.release("v1.1.0");
+  fs.writeFileSync(path.join(box.clone, "README.md"), "changed\n");
+  const result = updateCli(box, "apply", "v1.1.0");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^update stopped at status: local-changes/);
+});
+
+test("update.mjs refuses a tag that is not a release, and unknown commands", (t) => {
+  const box = releaseSetup(t);
+  for (const args of [["apply", "nightly"], ["apply"], ["bogus"], []]) {
+    const result = updateCli(box, ...args);
+    assert.equal(result.status, 2, args.join(" "));
+    assert.match(result.stderr, /usage/);
+  }
 });
