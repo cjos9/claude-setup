@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Installs the claude-setup template, an optional team folder and profile, and the detected machine
-// facts into ~/.claude. Usage: install.mjs [--profile <dir>] [--team <dir>] [--pull] [--no-plugins]
+// facts into ~/.claude. Usage: install.mjs [--profile <dir>] [--team <dir> | --no-team] [--pull] [--no-plugins]
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -45,15 +45,16 @@ const NOTHING_INSTALLED = { profile: null, keys: [], values: {}, lists: {}, auto
 class UserError extends Error {}
 
 function parseArgs(argv) {
-  const args = { profile: null, team: null, pull: false, plugins: true };
+  const args = { profile: null, team: null, noTeam: false, pull: false, plugins: true };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--profile" && argv[i + 1]) args.profile = argv[++i];
     else if (argv[i] === "--team" && argv[i + 1]) args.team = argv[++i];
+    else if (argv[i] === "--no-team") args.noTeam = true;
     else if (argv[i] === "--pull") args.pull = true;
     else if (argv[i] === "--no-plugins") args.plugins = false;
     else return null;
   }
-  return args;
+  return args.team && args.noTeam ? null : args;
 }
 
 // A relative --profile or --team path is looked up from the current directory, then from the repository.
@@ -179,7 +180,7 @@ function plugins({ claudeDir, managed, log }) {
   if (marketplace !== "current") log(`Marketplace ${MARKETPLACE} ${marketplace} at ${REPO}`);
   const { added, unknown, pending } = ensurePluginMarketplaces({ run: runClaude, known, ids: pluginIds(managed), declared: managed.extraKnownMarketplaces });
   for (const name of added) log(`Marketplace ${name} added`);
-  for (const name of pending) log(`Marketplace ${name} is declared in extraKnownMarketplaces: Claude Code adds it and installs its enabled plugins when a session starts`);
+  for (const name of pending) log(`Marketplace ${name} is declared in extraKnownMarketplaces but not added yet: Claude Code adds it and installs its enabled plugins when a session starts. If this line shows up again after a session, /plugin in Claude Code shows why it could not add it.`);
   for (const name of unknown) console.warn(`warning: plugins from marketplace ${name} need it registered first: claude plugin marketplace add <source of ${name}>`);
   const flowWasInstalled = isInstalled(runClaude(["plugin", "list"]).stdout, FLOW);
   const { installed, failed } = installMissing({ run: runClaude, ids: pluginIds(managed), pending });
@@ -237,7 +238,7 @@ function profileSetup({ profile, stateDir, log }) {
 export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = console.log } = {}) {
   const args = parseArgs(argv);
   if (!args) {
-    console.error("usage: install.mjs [--profile <dir>] [--team <dir>] [--pull] [--no-plugins]");
+    console.error("usage: install.mjs [--profile <dir>] [--team <dir> | --no-team] [--pull] [--no-plugins]");
     return 2;
   }
   try {
@@ -256,8 +257,11 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
     const firstInstall = !(fs.existsSync(claudeMdFile) && hasSetupImports(fs.readFileSync(claudeMdFile, "utf8")));
     const profile = args.profile ? resolveDir(args.profile, cwd) : config.profile ?? null;
     if (profile && !fs.existsSync(profile)) throw new UserError(`The profile ${profile} does not exist. Pass --profile <dir> again.`);
-    const team = args.team ? resolveDir(args.team, cwd) : config.team ?? null;
-    if (team && !fs.existsSync(team)) throw new UserError(`The team folder ${team} does not exist. Pass --team <dir> again.`);
+    const team = args.noTeam ? null : args.team ? resolveDir(args.team, cwd) : config.team ?? null;
+    if (team && !fs.existsSync(team)) throw new UserError(`The team folder ${team} does not exist. Pass --team <dir> again, or --no-team to install without it.`);
+    if (!team && !args.noTeam && process.env.CLAUDE_SETUP_TEAM) {
+      throw new UserError(`CLAUDE_SETUP_TEAM is not read any more. Pass the team folder once with --team ${process.env.CLAUDE_SETUP_TEAM}; the installer remembers it.`);
+    }
     if (args.pull) {
       pull({ claudeDir, stateDir, profile, team, config, log });
       return 0;

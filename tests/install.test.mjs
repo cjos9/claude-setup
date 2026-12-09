@@ -19,10 +19,10 @@ function sandbox(t, machine = MAC) {
   // unless the test brings its own, and `team: null` leaves --team out.
   const noTeam = path.join(home, "no-team");
   fs.mkdirSync(noTeam);
-  const run = (args, { cwd = ROOT, fake = true, team = noTeam, install = INSTALL } = {}) => spawnSync(process.execPath, [install, "--no-plugins", ...(team ? ["--team", team] : []), ...args], {
+  const run = (args, { cwd = ROOT, fake = true, team = noTeam, install = INSTALL, env = {} } = {}) => spawnSync(process.execPath, [install, "--no-plugins", ...(team ? ["--team", team] : []), ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, HOME: home, USERPROFILE: home, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}) },
+    env: { ...process.env, HOME: home, USERPROFILE: home, ...(fake ? { CLAUDE_SETUP_MACHINE: machineFile } : {}), ...env },
   });
   const read = (file) => fs.readFileSync(path.join(home, ".claude", file), "utf8");
   return { home, run, read, json: (file) => JSON.parse(read(file)) };
@@ -460,6 +460,34 @@ test("a stored team folder that no longer exists stops the install", (t) => {
   const result = box.run([], { team: null });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /team folder .* does not exist/);
+});
+
+test("--no-team forgets a stored team folder, also one that no longer exists", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  box.run([], { team });
+  fs.rmSync(team, { recursive: true, force: true });
+  const result = box.run(["--no-team"], { team: null });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(box.read("CLAUDE.md"), /setup-team-/);
+  const again = box.run([], { team: null });
+  assert.equal(again.status, 0, again.stderr);
+});
+
+test("--team and --no-team together are a usage error", (t) => {
+  const box = sandbox(t);
+  const result = box.run(["--no-team"]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage/);
+});
+
+test("CLAUDE_SETUP_TEAM without a stored team folder stops and asks for --team", (t) => {
+  const box = sandbox(t);
+  const team = teamLayer(t, {});
+  const result = box.run([], { team: null, env: { CLAUDE_SETUP_TEAM: team } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /CLAUDE_SETUP_TEAM .*--team/);
+  assert.equal(fs.existsSync(path.join(box.home, ".claude", "settings.json")), false);
 });
 
 test("without --team, a fork's team/ folder is the team layer", (t) => {
