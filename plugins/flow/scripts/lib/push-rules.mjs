@@ -617,7 +617,7 @@ export function assessCommand(command, options = {}) {
 }
 
 // What the user's merge word allows: one lone `gh pr merge` or `glab mr merge|accept` of a request in
-// this repository, with nothing chained, piped, redirected or expanded next to it, no -R/--repo, no
+// this repository, with nothing chained, piped, redirected or expanded next to it, no -R/--repo or URL, no
 // --auto or --admin, and for glab an explicit --auto-merge=false (glab merges automatically by
 // default). Anything else gets the guard's usual answer.
 export function isPlainMerge(command) {
@@ -625,7 +625,8 @@ export function isPlainMerge(command) {
   const [program, group, action, ...rest] = tokenize(command);
   const cli = program === undefined ? null : programName(program);
   if ((cli !== "gh" && cli !== "glab") || !MERGE_COMMANDS[cli][group]?.has(action)) return false;
-  if (rest.some((arg) => /^(-R|--repo)(=|$)|^-R./.test(arg))) return false;
+  // -R/--repo or a request URL can name another repository's request.
+  if (rest.some((arg) => /^(-R|--repo)(=|$)|^-R.|:\/\//.test(arg))) return false;
   if (cli === "gh") return !flagOn(rest, "auto") && !flagOn(rest, "admin");
   if (!rest.includes("--auto-merge=false") || flagOn(rest, "when-pipeline-succeeds")) return false;
   return !rest.some((arg) => /^-w$|^--auto-merge(=(?!false$).*)?$/.test(arg));

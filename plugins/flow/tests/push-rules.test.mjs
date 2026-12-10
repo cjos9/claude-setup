@@ -584,6 +584,8 @@ test("isPlainMerge refuses anything next to the merge, auto-merge, admin and oth
     "gh pr merge 5 --admin",
     "gh pr merge 7 -R other/repo --merge",
     "gh pr merge 7 --repo=other/repo --merge",
+    "gh pr merge https://github.com/other/repo/pull/7 --merge",
+    "glab mr merge https://gitlab.com/other/repo/-/merge_requests/7 --auto-merge=false --yes",
     "glab mr merge 5 --yes",
     "glab mr merge 5 --auto-merge --yes",
     "glab mr merge 5 --auto-merge=false --when-pipeline-succeeds --yes",
