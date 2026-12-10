@@ -30,7 +30,7 @@ If `.claude/flow.json` exists, go on with step 3. Otherwise the project was neve
 
 ## 3. Verify
 
-- Run `node "${CLAUDE_SKILL_DIR}/../../scripts/run-flow.mjs" check`, then `node "${CLAUDE_SKILL_DIR}/../../scripts/run-flow.mjs" test`. They run `.claude/flow.json`'s commands the way the stop hook does, including `"runIn": "linux"`. Without a flow.json, take the commands from the project CLAUDE.md; if there are none, ask.
+- Run `node "${CLAUDE_SKILL_DIR}/../../scripts/run-flow.mjs" verify`. It runs `.claude/flow.json`'s `check`, then its `test`, the way the stop hook does, including `"runIn": "linux"`; it skips `check` when `test` already runs it or the stop hook found the current state green, and says so. Without a flow.json, take the commands from the project CLAUDE.md; if there are none, ask.
 - On Windows, tests that need Docker, or that the machine's application control blocks (see machine.md), run through the `wsl` skill.
 - Keep the exact commands and their summary lines as evidence. A red result, or a test run that found zero tests, stops shipping: find the root cause before you change code (with superpowers:systematic-debugging if it is available) and fix it, or report it and stop.
 
@@ -47,7 +47,7 @@ A branch gets one full review. It is done when every finding has a verdict (fixe
   - fix every real problem this branch causes, nits included;
   - a problem that was there before the branch, or lies outside its task, is a follow-up: don't fix it here, list it under **Follow-ups** in the request description;
   - dismiss the rest with a one-line reason.
-- After fixes, run `check` and `test` again.
+- After fixes, run `run-flow.mjs verify` again.
 - **A background report that arrives after the turn**: handle it the same way, in that turn, in one pass. Then read the request's current description (`gh pr view --json body --jq .body`, `glab mr view`), add the verdicts under **Review** and **Follow-ups**, write the whole description back (`gh pr edit --body-file <file>`, `glab mr update --description "$(cat <file>)"`; without a CLI, show the user the updated description) and run `review-state.mjs done`. If you fixed something, commit it and tell the user that the next `/flow:ship` sends it, checks only those changes and then marks the request ready. If not, run `review-state.mjs ready`; if it answers `markReady: true`, mark the request ready (`gh pr ready`, `glab mr update --ready`; without a CLI, ask the user to), and tell the user the request is ready.
 
 ## 5. Commit

@@ -185,7 +185,7 @@ You run `/flow:ship` (optionally with notes for the PR: `/flow:ship closes #12`)
 
 1. Stops if you are on `main` and offers to move the work to a branch.
 2. Sets the project up if it has no `.claude/flow.json` (see [Set up a project](#3-set-up-a-project)), in a commit of its own.
-3. Runs the project's `check` and `test` and keeps the results as evidence.
+3. Runs the project's `check` and `test` and keeps the results as evidence; `check` is skipped when `test` already runs it or the stop hook found the current state green.
 4. Reviews the diff once per branch, in a fresh context, and handles every finding in one pass: it fixes the real problems the branch causes, nits included, lists problems from before the branch or outside its task as follow-ups, and dismisses the rest with a one-line reason. The review is recorded in the branch's local git config (`branch.<name>.flowReview`); a request that `/flow:ship` opens while the report is pending stays a draft until the findings are handled and pushed. A later `/flow:ship` on the same branch checks only what changed since the last push, accepts only fixes from the review, CI or review comments, and stops when the changes add new work, which belongs on a branch of its own.
 5. Commits with a Conventional Commit message and pushes the branch.
 6. Opens the pull request (GitHub) or merge request (GitLab; with `glab`, or through push options without it) with a summary, the verification evidence, the review results and your notes, and reports the CI status once. On other forges it pushes the branch and gives you the description.
