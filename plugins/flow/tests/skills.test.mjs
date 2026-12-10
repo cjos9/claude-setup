@@ -15,9 +15,9 @@ test("skills call scripts that exist", () => {
   }
 });
 
-test("ship covers GitHub, GitLab with and without glab, and other forges, and never merges", () => {
+test("ship covers GitHub, GitLab with and without glab, and other forges, and merges only on the user's word", () => {
   const text = skill("ship");
-  for (const needle of ["gh pr create", "glab mr create", "merge_request.create", "Never merge"]) assert.ok(text.includes(needle), needle);
+  for (const needle of ["gh pr create", "glab mr create", "merge_request.create", "Never merge on your own", "write `merge`"]) assert.ok(text.includes(needle), needle);
   assert.doesNotMatch(text, /-o merge_request\.(auto_merge|merge_when_pipeline_succeeds)/);
 });
 
@@ -85,15 +85,24 @@ test("ship reviews a branch once and handles every finding in one pass", () => {
     "git show --remerge-diff <merge>", // a merge from the base branch is not new work
     "git range-diff <base> <since> HEAD", // neither is a rebase onto it
     "a review comment on the request", // human review requests are fixes too
-    "stop and offer to move it to a branch of its own", // a shipped branch takes no new work
-    "fix every real problem this branch causes, nits included", // one pass fixes every real finding
-    "list it under **Follow-ups**", // problems outside the branch don't extend it
+    "review it with the `code-review` skill, limited to that range", // new work on a shipped branch gets the review agent
+    "fix every real problem, also one that was there before the branch, nits included", // one pass fixes every real finding
+    "list it under **Also fixed**", // fixes beyond the task stay visible
+    "someone else's project", // contributions take only what the task needs
     "write the whole description back", // a late report never wipes the description
     "review-state.mjs pending`, with `--draft` when the branch has no request yet", // only ship's own drafts
     "run `review-state.mjs ready` and, if it answers `markReady: true`, `gh pr ready`", // are marked ready once pushed
     "start the title with `Draft: `", // GitLab without glab gets a draft too
   ]) assert.ok(text.includes(needle), needle);
   assert.doesNotMatch(text, /Full review: (pending|done)|last round/);
+  assert.doesNotMatch(text, /Follow-ups|branch of its own/, "no follow-up lists or branches");
+});
+
+test("ship records the review after the last commit, so it covers what is pushed", () => {
+  const text = skill("ship");
+  const commit = text.indexOf("## 5. Commit");
+  assert.ok(commit > 0);
+  assert.ok(text.indexOf("review-state.mjs done", commit) > commit);
 });
 
 test("wsl stays out of the slash menu: Claude loads it when a Linux-only command comes up", () => {

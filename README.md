@@ -150,12 +150,12 @@ For anything beyond a small change, switch to plan mode first (`Shift+Tab`): Cla
 
 ### Step 4: Let Claude implement
 
-Claude creates a branch (`feat/…`, `fix/…`, `chore/…`) and implements the approved plan.
+Claude creates one branch for the task (`feat/…`, `fix/…`, `chore/…`) and implements the approved plan. What follows from the work, and what Claude finds along the way, goes onto the same branch; a new, unrelated task gets a branch of its own.
 
 While Claude works, the setup protects you:
 
 - **Stop check**: when relevant files changed on the branch, committed or not, Claude cannot end its turn while `.claude/flow.json`'s `check` fails. It fixes the build or tells you why the failure is unrelated.
-- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes (`--force-with-lease` only to those branches), auto-merges and merges ask you first, also in auto mode. Approve only if you intend exactly that. Outside `/flow:ship`, any other push and opening a pull or merge request through `git`, `gh` or `glab` in Bash or PowerShell are denied. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
+- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes (`--force-with-lease` only to those branches), auto-merges and merges ask you first, also in auto mode, except the merge you start by writing `merge`. Approve only if you intend exactly that. Outside `/flow:ship`, any other push and opening a pull or merge request through `git`, `gh` or `glab` in Bash or PowerShell are denied. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
 - **Notifications**: when Claude waits for you, a desktop notification appears.
 
 Your job in this step: answer questions, approve or reject prompts, and look at intermediate results when Claude reports them.
@@ -186,23 +186,22 @@ You run `/flow:ship` (optionally with notes for the PR: `/flow:ship closes #12`)
 1. Stops if you are on `main` and offers to move the work to a branch.
 2. Sets the project up if it has no `.claude/flow.json` (see [Set up a project](#3-set-up-a-project)), in a commit of its own.
 3. Runs the project's `check` and `test` and keeps the results as evidence; `check` is skipped when `test` already runs it or the stop hook found the current state green.
-4. Reviews the diff once per branch, in a fresh context, and handles every finding in one pass: it fixes the real problems the branch causes, nits included, lists problems from before the branch or outside its task as follow-ups, and dismisses the rest with a one-line reason. The review is recorded in the branch's local git config (`branch.<name>.flowReview`); a request that `/flow:ship` opens while the report is pending stays a draft until the findings are handled and pushed. A later `/flow:ship` on the same branch checks only what changed since the last push, accepts only fixes from the review, CI or review comments, and stops when the changes add new work, which belongs on a branch of its own.
+4. Reviews the diff once per branch, in a fresh context, and handles every finding in one pass: it fixes every real problem, also ones from before the branch, nits included, lists fixes beyond the task under **Also fixed**, names finds that are a large undertaking of their own to you instead of fixing them, and dismisses the rest with a one-line reason. In someone else's project it fixes only what the task needs. The review is recorded in the branch's local git config (`branch.<name>.flowReview`); a request that `/flow:ship` opens while the report is pending stays a draft until the findings are handled and pushed. A later `/flow:ship` on the same branch checks only what changed since the last push: fixes from the review, CI or review comments it checks itself, new work it reviews in a fresh context, limited to that range. The review is recorded for the commit it covered (`branch.<name>.flowReviewHead`).
 5. Commits with a Conventional Commit message and pushes the branch.
 6. Opens the pull request (GitHub) or merge request (GitLab; with `glab`, or through push options without it) with a summary, the verification evidence, the review results and your notes, and reports the CI status once. On other forges it pushes the branch and gives you the description.
 
-Claude never merges.
+Claude never merges on its own.
 
 ### Step 6: Review and merge
 
 You read the pull or merge request: the summary, the diff, the evidence and the CI result. If something is off, say so in the session; Claude fixes it on the same branch and `/flow:ship` updates the request.
 
-When you are satisfied, you merge.
+When you are satisfied, send the single message `merge`. Claude checks that the request's CI passed (a repository without CI counts as passed), that the review covers the latest commit and that nothing is left uncommitted or unpushed; then it merges with a merge commit, deletes the branch, switches to `main` and pulls. If a check fails, it tells you what is missing instead. Any other message that mentions merging is an ordinary prompt.
 
 ### Step 7: Close the task
 
 1. If Claude learned something about the project that the next session should know (a gotcha, a command, a convention), run `/revise-claude-md` and ship that change too.
-2. Pull `main` and delete the merged branch: `git switch main && git pull && git branch -d <branch>`.
-3. Run `/clear` before the next task, so it starts with a clean context.
+2. Run `/clear` before the next task, so it starts with a clean context.
 
 ## 5. Working in parallel and on several machines
 
@@ -231,6 +230,7 @@ On the other machines: `git pull` in the profile repository, then run the instal
 | Push to the default branch (`main`, `master`, or the branch the remote's `HEAD` names; explicit or as current branch), tag push, force push (`--force-with-lease` on a feature branch passes), `--delete`/`--mirror`/`--all`, or a push whose branch the guard cannot determine (e.g. `--git-dir`) | Confirmation prompt, also in auto mode |
 | Any other push (except `--dry-run`), `gh pr create`, `glab mr create`, and `gh api`/`glab api` calls that open a pull or merge request, outside a `/flow:ship` turn | Denied with a hint to `/flow:ship`; `/flow:ship` allows them until its turn ends (at most two hours) |
 | Push options `merge_request.merge_when_pipeline_succeeds` or `merge_request.auto_merge`, also through `git -c push.pushOption=…` | Confirmation prompt |
+| `gh pr merge` or `glab mr merge` without `--auto`, `--auto-merge` or `--admin`, in the turn where your whole message was `merge` | Allowed without a prompt |
 | `gh pr merge`, `gh release create/edit/delete`, `gh repo edit/rename/archive/delete`, `gh workflow run`, `gh api` calls that merge or change releases | Confirmation prompt |
 | `glab mr merge/accept`, any `glab mr` command with `--auto-merge`, `glab release create/update/upload/delete`, `glab repo update/transfer/delete`, `glab ci trigger/run/run-trig` (also through glab's aliases `project`, `pipeline`, `pipe`, `ci create`), `glab api` calls that merge, publish or play a job | Confirmation prompt |
 | Read or write `.env`, `.env.*` (except `*.example`, `*.sample`, `*.template`, `*.dist`), keys and certificates (`*.key`, `*.pem`, `*.pfx`, `*.p12`) and private SSH keys with Claude's file tools, or read them with a file command in Bash (`cat`, `head`, `tail`, …) | Denied |
