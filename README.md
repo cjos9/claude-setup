@@ -196,7 +196,7 @@ Claude never merges on its own.
 
 You read the pull or merge request: the summary, the diff, the evidence and the CI result. If something is off, say so in the session; Claude fixes it on the same branch and `/flow:ship` updates the request.
 
-When you are satisfied, send the single message `merge`. Claude checks that the request's CI passed (a repository without CI counts as passed), that the review covers the latest commit and that nothing is left uncommitted or unpushed; then it merges with a merge commit, deletes the branch, switches to `main` and pulls. If a check fails, it tells you what is missing instead. Any other message that mentions merging is an ordinary prompt.
+When you are satisfied, send the single message `merge`. Claude checks that the request's CI passed (a repository without CI counts as passed), that the review covers the latest commit and that nothing is left uncommitted or unpushed; then it merges with a merge commit, deletes the branch, switches to the default branch and pulls. If a check fails, it tells you what is missing instead. Any other message that mentions merging is an ordinary prompt.
 
 ### Step 7: Close the task
 
@@ -230,9 +230,9 @@ On the other machines: `git pull` in the profile repository, then run the instal
 | Push to the default branch (`main`, `master`, or the branch the remote's `HEAD` names; explicit or as current branch), tag push, force push (`--force-with-lease` on a feature branch passes), `--delete`/`--mirror`/`--all`, or a push whose branch the guard cannot determine (e.g. `--git-dir`) | Confirmation prompt, also in auto mode |
 | Any other push (except `--dry-run`), `gh pr create`, `glab mr create`, and `gh api`/`glab api` calls that open a pull or merge request, outside a `/flow:ship` turn | Denied with a hint to `/flow:ship`; `/flow:ship` allows them until its turn ends (at most two hours) |
 | Push options `merge_request.merge_when_pipeline_succeeds` or `merge_request.auto_merge`, also through `git -c push.pushOption=…` | Confirmation prompt |
-| `gh pr merge` or `glab mr merge` without `--auto`, `--auto-merge` or `--admin`, in the turn where your whole message was `merge` | Allowed without a prompt |
-| `gh pr merge`, `gh release create/edit/delete`, `gh repo edit/rename/archive/delete`, `gh workflow run`, `gh api` calls that merge or change releases | Confirmation prompt |
-| `glab mr merge/accept`, any `glab mr` command with `--auto-merge`, `glab release create/update/upload/delete`, `glab repo update/transfer/delete`, `glab ci trigger/run/run-trig` (also through glab's aliases `project`, `pipeline`, `pipe`, `ci create`), `glab api` calls that merge, publish or play a job | Confirmation prompt |
+| One lone `gh pr merge` or `glab mr merge/accept` (with `--auto-merge=false`) of this repository's request, without `--auto`, `--admin` or `-R`, in the turn where your whole message was `merge` | Allowed without a prompt |
+| `gh pr merge`, `gh release create/edit/delete`, `gh repo edit/rename/archive/delete`, `gh workflow run`, `gh api` calls that merge, change releases or change remote branches and tags | Confirmation prompt |
+| `glab mr merge/accept`, any `glab mr` command with `--auto-merge`, `glab release create/update/upload/delete`, `glab repo update/transfer/delete`, `glab ci trigger/run/run-trig` (also through glab's aliases `project`, `pipeline`, `pipe`, `ci create`), `glab api` calls that merge, publish, play a job or change remote branches | Confirmation prompt |
 | Read or write `.env`, `.env.*` (except `*.example`, `*.sample`, `*.template`, `*.dist`), keys and certificates (`*.key`, `*.pem`, `*.pfx`, `*.p12`) and private SSH keys with Claude's file tools, or read them with a file command in Bash (`cat`, `head`, `tail`, …) | Denied |
 | Write into `.git/`, lockfiles, `*.sops.*`/`*.enc.*` files | Denied with a hint to the right tool |
 | Claude waits for you | Desktop notification "Claude Code · <project>" (Windows toast, macOS Notification Center, `notify-send` on Linux); in iTerm2, Ghostty and kitty Claude Code's own notification instead, unless `preferredNotifChannel` turns it off |

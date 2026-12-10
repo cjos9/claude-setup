@@ -600,3 +600,15 @@ test("gh pr merge --auto and --admin ask with their own reason", () => {
   assert.match(assessCommand("gh pr merge 5 --auto", on("feat/x")), /automatically/);
   assert.match(assessCommand("gh pr merge 5 --admin", on("feat/x")), /admin/);
 });
+
+test("gh api and glab api calls that change or delete remote branches and tags ask", () => {
+  for (const command of [
+    "gh api -X DELETE repos/o/r/git/refs/heads/main",
+    "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true",
+    "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+    "glab api -X DELETE projects/1/repository/branches/main",
+  ]) {
+    assert.match(assessCommand(command, on("feat/x")) ?? "", /branch or tag/, command);
+  }
+  assert.equal(assessCommand("gh api repos/o/r/git/refs/heads/main", on("feat/x")), null, "reading a ref passes");
+});

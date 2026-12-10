@@ -21,7 +21,8 @@ test("the merge context tells Claude to merge now and carries the steps", () => 
 
 test("the merge steps cover checks, review, unpushed work, strategy, worktrees and refusals", () => {
   const text = fs.readFileSync(path.join(SCRIPTS, "..", "skills", "ship", "merge.md"), "utf8");
-  for (const needle of ["gh pr checks", "glab ci status", "review-state.mjs", "coversHead", "--merge", "--auto-merge=false", "--admin", "worktree", "git pull --ff-only", "counts as passed", "headRefOid", "--match-head-commit", "--sha"]) {
+  for (const needle of ["gh pr checks", "glab ci status", "review-state.mjs", "coversHead", "--merge", "--auto-merge=false", "--admin", "worktree", "git pull --ff-only", "counts as passed", "headRefOid", "--match-head-commit", "--sha", "--path-format=absolute", "'@{u}..HEAD'", "Automatically delete head branches"]) {
     assert.ok(text.includes(needle), needle);
   }
+  assert.doesNotMatch(text, /git\/refs\/heads/, "no ref deletion through the API, which would ask");
 });

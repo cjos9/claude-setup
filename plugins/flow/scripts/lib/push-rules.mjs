@@ -62,6 +62,11 @@ const API_RISKY_ENDPOINT = {
 };
 // Commands that merge one pull or merge request: what the user's merge word allows.
 const MERGE_COMMANDS = { gh: { pr: new Set(["merge"]) }, glab: { mr: new Set(["merge", "accept"]) } };
+// REST endpoints that create, move or delete remote branches and tags, per CLI.
+const API_REF_ENDPOINT = {
+  gh: /(^|\/)git\/refs(\/.*)?$/,
+  glab: /(^|\/)repository\/branches(\/.*)?$/,
+};
 // REST endpoints that open a pull or merge request, per CLI.
 const API_REQUEST_ENDPOINT = {
   gh: /(^|\/)pulls\/?$/,
@@ -391,7 +396,7 @@ function assessForgeCli(cli, args, mode) {
   if (group === "api") {
     return mode === "ship"
       ? assessApi(cli, args.slice(1), API_REQUEST_ENDPOINT, "opens a pull or merge request")
-      : assessApi(cli, args.slice(1));
+      : assessApi(cli, args.slice(1)) ?? assessApi(cli, args.slice(1), API_REF_ENDPOINT, "changes or deletes a remote branch or tag");
   }
   if (cli === "glab") {
     group = unalias(GLAB_GROUP_ALIASES, group);
