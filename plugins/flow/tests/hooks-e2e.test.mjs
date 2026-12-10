@@ -156,7 +156,24 @@ test("merge opens the merge gate for its turn and tells Claude the steps", (t) =
   assert.match(context, /gh pr checks/);
   assert.doesNotMatch(context, /\$\{CLAUDE_PLUGIN_ROOT\}/, "the plugin root is filled in");
   assert.ok(context.includes(path.join(SCRIPTS, "review-state.mjs")), "the review-state path is absolute");
-  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1", readOnly: true }), true);
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1" }), true);
+});
+
+test("any other prompt closes a merge gate left open", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  openGate("session-1", { dir, kind: "merge" });
+  const result = runScript("merge-on-word.mjs", { hook_event_name: "UserPromptSubmit", prompt: "what changed?", session_id: "session-1" }, env);
+  assert.equal(result.stdout, "");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge" }), false);
+});
+
+test("the merge gate opens unbound, so the turn's first merge binds it", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  runScript("merge-on-word.mjs", { hook_event_name: "UserPromptSubmit", prompt: "merge", session_id: "session-1", prompt_id: "from-prompt-hook" }, env);
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "from-tool-hook" }), true, "a differing prompt id from the tool hook still matches");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "later" }), false);
 });
 
 test("an open merge gate allows a plain merge without asking", (t) => {
@@ -166,6 +183,17 @@ test("an open merge gate allows a plain merge without asking", (t) => {
   openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
   const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "p1" }, env);
   assert.equal(decision(result.stdout), "allow");
+});
+
+test("an open merge gate does not allow commands chained to the merge", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  for (const command of ["gh pr merge 5 --merge && git reset --hard HEAD~3", "gh pr merge 5 --merge; echo x > out.txt"]) {
+    const result = runScript("guard-push.mjs", { ...inSession(command, repo.dir), prompt_id: "p1" }, env);
+    assert.notEqual(decision(result.stdout), "allow", command);
+  }
 });
 
 test("a closed, foreign or later merge gate still asks", (t) => {
@@ -196,7 +224,7 @@ test("the merge gate does not open pushes", (t) => {
   const env = gateEnv(t);
   openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
   const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge && git push -u origin HEAD", repo.dir), prompt_id: "p1" }, env);
-  assert.equal(decision(result.stdout), "deny");
+  assert.equal(decision(result.stdout), "ask", "a chained command gets the guard's usual answer, never allow");
 });
 
 test("the stop hook closes the merge gate too", (t) => {

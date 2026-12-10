@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessCommand, assessShipAction, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
+import { assessCommand, isPlainMerge, assessShipAction, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
 
 const on = (branch) => ({ branchOf: () => branch });
 
@@ -560,28 +560,39 @@ test("marking a request ready or draft and rewriting its description are no ship
   }
 });
 
-test("allowMerge lets plain merges through", () => {
+test("isPlainMerge accepts one lone merge of the current repository's request", () => {
   for (const command of [
     "gh pr merge 5 --merge",
-    "gh pr merge --merge --delete-branch",
-    "glab mr merge 5 --auto-merge=false --remove-source-branch --yes",
-    "gh api -X PUT repos/o/r/pulls/5/merge",
+    "gh pr merge 5 --merge --delete-branch --match-head-commit abc123",
+    "glab mr merge 5 --auto-merge=false --remove-source-branch --yes --sha abc123",
+    "glab mr accept 5 --auto-merge=false --yes",
   ]) {
-    assert.equal(assessCommand(command, { ...on("feat/x"), allowMerge: true }), null, command);
+    assert.equal(isPlainMerge(command), true, command);
   }
 });
 
-test("allowMerge keeps auto-merge, admin and other risks asking", () => {
+test("isPlainMerge refuses anything next to the merge, auto-merge, admin and other repositories", () => {
   for (const command of [
+    "gh pr merge 5 --merge && git reset --hard HEAD~3",
+    "gh pr merge 5 --merge; echo x > out.txt",
+    "gh pr merge 5 --merge | tee log",
+    "gh pr merge 5 --merge > out.txt",
+    "gh pr merge 5 --merge\ngit push --force",
+    "gh pr merge $(echo 5) --merge",
+    "(gh pr merge 5 --merge)",
     "gh pr merge 5 --auto",
     "gh pr merge 5 --admin",
-    "glab mr merge 5 --auto-merge",
-    "gh pr merge 5 --merge && git push --force",
-    "gh pr merge 5 && git push origin main",
+    "gh pr merge 7 -R other/repo --merge",
+    "gh pr merge 7 --repo=other/repo --merge",
+    "glab mr merge 5 --yes",
+    "glab mr merge 5 --auto-merge --yes",
+    "glab mr merge 5 --auto-merge=false --when-pipeline-succeeds --yes",
+    "gh api -X PUT repos/o/r/pulls/5/merge",
+    "gh pr close 5",
     "gh release create v1",
-    "gh api -X POST repos/o/r/releases",
+    "git push",
   ]) {
-    assert.ok(assessCommand(command, { ...on("feat/x"), allowMerge: true }), command);
+    assert.equal(isPlainMerge(command), false, command);
   }
 });
 

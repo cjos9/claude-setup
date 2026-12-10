@@ -5,6 +5,7 @@
 // found the current state green.
 import { spawnSync } from "node:child_process";
 import { commandSpec, fingerprint, loadFlowConfig, readMachine, readState, relevantChanges, repoRoot } from "./lib/check.mjs";
+import { splitShellCommands } from "./lib/push-rules.mjs";
 
 const which = process.argv[2];
 if (!["check", "test", "verify"].includes(which)) {
@@ -26,7 +27,7 @@ function run(name) {
 }
 
 function checkSkipReason() {
-  if (config.test?.includes(config.check)) return "test runs it";
+  if (config.test && splitShellCommands(config.test).includes(config.check.trim())) return "test runs it";
   const files = relevantChanges(root, config.checkOn);
   if (files.length > 0 && readState(root).lastGreen === fingerprint(root, files, config)) return "green for this state";
   return null;

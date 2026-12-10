@@ -60,12 +60,7 @@ const API_RISKY_ENDPOINT = {
   gh: /(^|\/)(pulls\/\d+\/merge|merges|releases(\/.*)?)$/,
   glab: /(^|\/)(merge_requests\/\d+\/merge|releases(\/.*)?|repository\/tags(\/.*)?|jobs\/\d+\/play)$/,
 };
-// REST endpoints that merge one pull or merge request, per CLI: what the user's merge word allows.
-const API_MERGE_ENDPOINT = {
-  gh: /(^|\/)pulls\/\d+\/merge$/,
-  glab: /(^|\/)merge_requests\/\d+\/merge$/,
-};
-// Commands that merge one pull or merge request, after glab's aliases are resolved.
+// Commands that merge one pull or merge request: what the user's merge word allows.
 const MERGE_COMMANDS = { gh: { pr: new Set(["merge"]) }, glab: { mr: new Set(["merge", "accept"]) } };
 // REST endpoints that open a pull or merge request, per CLI.
 const API_REQUEST_ENDPOINT = {
@@ -156,6 +151,11 @@ function shellSegments(command) {
   }
   flush();
   return segments;
+}
+
+// The simple commands of a command line, split like a shell (separators inside quotes stay).
+export function splitShellCommands(command) {
+  return shellSegments(command).filter((segment) => segment !== "(" && segment !== ")");
 }
 
 // Shell-word tokenizer: a word may join quoted and unquoted parts (NAME="a b"); quotes are dropped,
@@ -361,7 +361,7 @@ function assessGitPush(args, dir, ctx) {
 
 // gh api and glab api send GET unless -X/--method says otherwise or fields are given (then POST).
 // Every other word may be the endpoint: an option whose value is the next word must not hide it.
-function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges or publishes, which may deploy", allowMerge = false) {
+function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges or publishes, which may deploy") {
   let method = null;
   let hasFields = false;
   const words = [];
@@ -376,10 +376,7 @@ function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges o
     else if (!arg.startsWith("-")) words.push(arg);
   }
   const verb = (method ?? (hasFields ? "POST" : "GET")).toUpperCase();
-  const endpoint = words.find((word) => {
-    const bare = word.split("?")[0];
-    return endpoints[cli].test(bare) && !(allowMerge && API_MERGE_ENDPOINT[cli].test(bare));
-  });
+  const endpoint = words.find((word) => endpoints[cli].test(word.split("?")[0]));
   if (verb === "GET" || !endpoint) return null;
   return `${cli} api ${verb} ${endpoint} ${effect}`;
 }
@@ -389,12 +386,12 @@ const unalias = (table, key) => (Object.hasOwn(table, key) ? table[key] : key);
 // An option that is on: --flag, or --flag=<anything but false>.
 const flagOn = (args, name) => args.some((arg) => new RegExp(`^--${name}(=(?!false$).*)?$`).test(arg));
 
-function assessForgeCli(cli, args, mode, allowMerge = false) {
+function assessForgeCli(cli, args, mode) {
   let [group, action] = args;
   if (group === "api") {
     return mode === "ship"
       ? assessApi(cli, args.slice(1), API_REQUEST_ENDPOINT, "opens a pull or merge request")
-      : assessApi(cli, args.slice(1), API_RISKY_ENDPOINT, undefined, allowMerge);
+      : assessApi(cli, args.slice(1));
   }
   if (cli === "glab") {
     group = unalias(GLAB_GROUP_ALIASES, group);
@@ -412,7 +409,6 @@ function assessForgeCli(cli, args, mode, allowMerge = false) {
     if (flagOn(args, "auto")) return "gh pr merge --auto merges automatically once checks pass, which may deploy";
     if (flagOn(args, "admin")) return "gh pr merge --admin bypasses branch protection";
   }
-  if (allowMerge && MERGE_COMMANDS[cli][group]?.has(action)) return null;
   const risks = Object.hasOwn(FORGE_RISKS[cli], group) ? FORGE_RISKS[cli][group] : null;
   return risks && Object.hasOwn(risks, action) ? risks[action] : null;
 }
@@ -521,7 +517,7 @@ function assessWords(allWords, state, ctx) {
   const otherRepo = allWords.slice(0, allWords.length - words.length).some((word) => /^GIT_(DIR|WORK_TREE)=/.test(word));
   switch (program) {
     case "git": return assessGitPush(args, otherRepo ? UNKNOWN_DIR : state.dir, ctx);
-    case "gh": case "glab": return assessForgeCli(program, args, ctx.mode, ctx.allowMerge);
+    case "gh": case "glab": return assessForgeCli(program, args, ctx.mode);
     case "bash": case "sh": case "zsh": case "dash": return nested(shellCommandString(args), true);
     case "pwsh": case "powershell": return nested(powershellCommandString(args), false);
     case "cmd": return nested(cmdCommandString(args), false);
@@ -611,10 +607,23 @@ function assessText(command, ctx) {
 // branchOf(dir) answers the current branch of dir (null = the hook's cwd): a name, "" for a
 // detached HEAD, or null when it cannot be determined. defaultBranchOf(dir, remote) answers the
 // remote's default branch as the repository in dir knows it, or null. shell is "bash" or "powershell".
-// allowMerge (the user wrote merge): a plain merge of one pull or merge request passes; auto-merge,
-// --admin and everything else are assessed as always.
 export function assessCommand(command, options = {}) {
   return assess(command, options, "ask");
+}
+
+// What the user's merge word allows: one lone `gh pr merge` or `glab mr merge|accept` of a request in
+// this repository, with nothing chained, piped, redirected or expanded next to it, no -R/--repo, no
+// --auto or --admin, and for glab an explicit --auto-merge=false (glab merges automatically by
+// default). Anything else gets the guard's usual answer.
+export function isPlainMerge(command) {
+  if (typeof command !== "string" || /[;&|<>()`$\r\n{}]/.test(command)) return false;
+  const [program, group, action, ...rest] = tokenize(command);
+  const cli = program === undefined ? null : programName(program);
+  if ((cli !== "gh" && cli !== "glab") || !MERGE_COMMANDS[cli][group]?.has(action)) return false;
+  if (rest.some((arg) => /^(-R|--repo)(=|$)|^-R./.test(arg))) return false;
+  if (cli === "gh") return !flagOn(rest, "auto") && !flagOn(rest, "admin");
+  if (!rest.includes("--auto-merge=false") || flagOn(rest, "when-pipeline-succeeds")) return false;
+  return !rest.some((arg) => /^-w$|^--auto-merge(=(?!false$).*)?$/.test(arg));
 }
 
 // What only /flow:ship may do: push a branch (any push but --dry-run) or open a pull or merge
@@ -623,7 +632,7 @@ export function assessShipAction(command, { shell = "bash" } = {}) {
   return assess(command, { shell }, "ship");
 }
 
-function assess(command, { branchOf = () => null, defaultBranchOf = () => null, shell = "bash", allowMerge = false }, mode) {
+function assess(command, { branchOf = () => null, defaultBranchOf = () => null, shell = "bash" }, mode) {
   const cache = new Map();
   const cached = (key, answer) => {
     if (!cache.has(key)) cache.set(key, answer());
@@ -631,5 +640,5 @@ function assess(command, { branchOf = () => null, defaultBranchOf = () => null, 
   };
   const lookup = (dir) => cached(`branch\0${dir ?? ""}`, () => branchOf(dir));
   const lookupDefault = (dir, remote) => cached(`default\0${dir ?? ""}\0${remote}`, () => defaultBranchOf(dir, remote));
-  return assessText(command, { dir: null, linux: false, subshells: shell !== "powershell", depth: 0, lookup, lookupDefault, mode, allowMerge });
+  return assessText(command, { dir: null, linux: false, subshells: shell !== "powershell", depth: 0, lookup, lookupDefault, mode });
 }

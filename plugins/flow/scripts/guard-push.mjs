@@ -8,7 +8,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { preToolUseDecision, runHook } from "./lib/hook-io.mjs";
-import { assessCommand, assessShipAction, nativeDir } from "./lib/push-rules.mjs";
+import { assessCommand, assessShipAction, isPlainMerge, nativeDir } from "./lib/push-rules.mjs";
 import { isGateOpen } from "./lib/ship-gate.mjs";
 
 // Git Bash's own mapping for POSIX paths like /tmp; null when cygpath is not available.
@@ -52,11 +52,12 @@ await runHook(async (input) => {
   const gate = { promptId: input.prompt_id, readOnly: typeof input.agent_id === "string" };
   const session = typeof input.session_id === "string" ? input.session_id : null;
   const reason = assessCommand(command, options);
-  // The user wrote merge: a command whose only risk is a plain merge goes through without asking,
-  // unless it also pushes outside /flow:ship.
-  const merging = reason !== null && session !== null && isGateOpen(session, { ...gate, kind: "merge" }) &&
-    assessCommand(command, { ...options, allowMerge: true }) === null;
-  if (reason && !merging) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
+  // The user wrote merge: one lone plain merge goes through without asking. Anything chained to it
+  // gets the usual answer.
+  if (reason && session !== null && isPlainMerge(command) && isGateOpen(session, { ...gate, kind: "merge" })) {
+    return preToolUseDecision("allow", "flow: the user wrote merge");
+  }
+  if (reason) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
   // Without a session id the gate cannot be known: fail open. Every shell call of the main agent
   // checks the gate, so the first one of the /flow:ship turn binds it to that turn's prompt id.
   const shipAction = session === null || isGateOpen(session, gate) ? null : assessShipAction(command, { shell });
@@ -66,5 +67,5 @@ await runHook(async (input) => {
       `flow: ${shipAction}, which only /flow:ship does. Don't push or open the request yourself: tell the user the branch is ready and that they can type /flow:ship.`,
     );
   }
-  return merging ? preToolUseDecision("allow", "flow: the user wrote merge") : null;
+  return null;
 });

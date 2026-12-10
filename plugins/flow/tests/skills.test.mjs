@@ -95,7 +95,8 @@ test("ship reviews a branch once and handles every finding in one pass", () => {
     "start the title with `Draft: `", // GitLab without glab gets a draft too
   ]) assert.ok(text.includes(needle), needle);
   assert.doesNotMatch(text, /Full review: (pending|done)|last round/);
-  assert.doesNotMatch(text, /Follow-ups|branch of its own/, "no follow-up lists or branches");
+  assert.doesNotMatch(text, /follow-up|branch of its own/i, "no follow-ups or follow-up branches");
+  assert.ok(text.includes("If that review runs in the background, review the range yourself as well and run `review-state.mjs pending`"), "an incremental background review is not recorded as done");
 });
 
 test("ship records the review after the last commit, so it covers what is pushed", () => {

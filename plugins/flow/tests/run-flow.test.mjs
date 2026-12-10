@@ -81,3 +81,14 @@ test("run-flow verify without a test runs only check", (t) => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /^check-ran$/m);
 });
+
+test("run-flow verify runs a check that test only contains as part of another command", (t) => {
+  const repo = tempRepo();
+  t.after(repo.cleanup);
+  repo.write("lint.js", "console.log('check-ran')");
+  repo.write("t.js", "console.log('test-ran')");
+  repo.write(".claude/flow.json", JSON.stringify({ check: "node lint.js", test: "node lint.js --fix && node t.js" }));
+  const result = runFlow(repo.dir, "verify");
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout.match(/^check-ran$/gm).length, 2, "check ran on its own, then inside test");
+});
