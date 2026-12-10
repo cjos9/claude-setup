@@ -559,3 +559,33 @@ test("marking a request ready or draft and rewriting its description are no ship
     assert.equal(assessCommand(command, on("feat/x")), null, command);
   }
 });
+
+test("allowMerge lets plain merges through", () => {
+  for (const command of [
+    "gh pr merge 5 --merge",
+    "gh pr merge --merge --delete-branch",
+    "glab mr merge 5 --auto-merge=false --remove-source-branch --yes",
+    "gh api -X PUT repos/o/r/pulls/5/merge",
+  ]) {
+    assert.equal(assessCommand(command, { ...on("feat/x"), allowMerge: true }), null, command);
+  }
+});
+
+test("allowMerge keeps auto-merge, admin and other risks asking", () => {
+  for (const command of [
+    "gh pr merge 5 --auto",
+    "gh pr merge 5 --admin",
+    "glab mr merge 5 --auto-merge",
+    "gh pr merge 5 --merge && git push --force",
+    "gh pr merge 5 && git push origin main",
+    "gh release create v1",
+    "gh api -X POST repos/o/r/releases",
+  ]) {
+    assert.ok(assessCommand(command, { ...on("feat/x"), allowMerge: true }), command);
+  }
+});
+
+test("gh pr merge --auto and --admin ask with their own reason", () => {
+  assert.match(assessCommand("gh pr merge 5 --auto", on("feat/x")), /automatically/);
+  assert.match(assessCommand("gh pr merge 5 --admin", on("feat/x")), /admin/);
+});

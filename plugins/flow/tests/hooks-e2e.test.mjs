@@ -159,6 +159,46 @@ test("merge opens the merge gate for its turn and tells Claude the steps", (t) =
   assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1", readOnly: true }), true);
 });
 
+test("an open merge gate allows a plain merge without asking", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "p1" }, env);
+  assert.equal(decision(result.stdout), "allow");
+});
+
+test("a closed, foreign or later merge gate still asks", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  const merge = (promptId) => ({ ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: promptId });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p1"), env).stdout), "ask", "no gate");
+  openGate("session-2", { dir, kind: "merge", promptId: "p1" });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p1"), env).stdout), "ask", "another session's gate");
+  openGate("session-1", { dir, kind: "merge", promptId: "p1" });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p2"), env).stdout), "ask", "a later turn");
+});
+
+test("a subagent does not bind the merge gate", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge" });
+  const agent = { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "p1", agent_id: "a1" };
+  assert.equal(decision(runScript("guard-push.mjs", agent, env).stdout), "ask");
+});
+
+test("the merge gate does not open pushes", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge && git push -u origin HEAD", repo.dir), prompt_id: "p1" }, env);
+  assert.equal(decision(result.stdout), "deny");
+});
+
 test("the stop hook closes the merge gate too", (t) => {
   const repo = tempRepo({ branch: "feat/x" });
   t.after(repo.cleanup);

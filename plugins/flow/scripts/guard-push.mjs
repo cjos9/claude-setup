@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // PreToolUse hook: asks the user before Claude pushes to the default branch (or main/master), pushes
 // tags, force-pushes (with a lease, only to those branches), requests an auto-merge, merges a pull
-// or merge request, starts a deploy-capable pipeline or publishes a release. Outside /flow:ship it denies every other push and
-// the opening of a pull or merge request. Every other command passes untouched.
+// or merge request, starts a deploy-capable pipeline or publishes a release. Outside /flow:ship it
+// denies every other push and the opening of a pull or merge request. In the turn where the user
+// wrote merge (the merge gate) it allows a plain merge of the request without asking. Every other
+// command passes untouched.
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { preToolUseDecision, runHook } from "./lib/hook-io.mjs";
@@ -45,21 +47,24 @@ await runHook(async (input) => {
   if (typeof command !== "string") return null;
   const cwd = input.cwd ?? process.cwd();
   const shell = input.tool_name === "PowerShell" ? "powershell" : "bash";
-  const reason = assessCommand(command, {
-    branchOf: branchResolver(cwd),
-    defaultBranchOf: defaultBranchResolver(cwd),
-    shell,
-  });
-  if (reason) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
+  const options = { branchOf: branchResolver(cwd), defaultBranchOf: defaultBranchResolver(cwd), shell };
+  // Subagents and background agents only read a gate: one left over from an earlier turn must not bind it.
+  const gate = { promptId: input.prompt_id, readOnly: typeof input.agent_id === "string" };
+  const session = typeof input.session_id === "string" ? input.session_id : null;
+  const reason = assessCommand(command, options);
+  // The user wrote merge: a command whose only risk is a plain merge goes through without asking,
+  // unless it also pushes outside /flow:ship.
+  const merging = reason !== null && session !== null && isGateOpen(session, { ...gate, kind: "merge" }) &&
+    assessCommand(command, { ...options, allowMerge: true }) === null;
+  if (reason && !merging) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);
   // Without a session id the gate cannot be known: fail open. Every shell call of the main agent
   // checks the gate, so the first one of the /flow:ship turn binds it to that turn's prompt id.
-  // Subagents and background agents only read it: one left over from an earlier turn must not bind it.
-  const gate = { promptId: input.prompt_id, readOnly: typeof input.agent_id === "string" };
-  if (typeof input.session_id !== "string" || isGateOpen(input.session_id, gate)) return null;
-  const shipAction = assessShipAction(command, { shell });
-  if (!shipAction) return null;
-  return preToolUseDecision(
-    "deny",
-    `flow: ${shipAction}, which only /flow:ship does. Don't push or open the request yourself: tell the user the branch is ready and that they can type /flow:ship.`,
-  );
+  const shipAction = session === null || isGateOpen(session, gate) ? null : assessShipAction(command, { shell });
+  if (shipAction) {
+    return preToolUseDecision(
+      "deny",
+      `flow: ${shipAction}, which only /flow:ship does. Don't push or open the request yourself: tell the user the branch is ready and that they can type /flow:ship.`,
+    );
+  }
+  return merging ? preToolUseDecision("allow", "flow: the user wrote merge") : null;
 });
