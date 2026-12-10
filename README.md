@@ -235,7 +235,7 @@ On the other machines: `git pull` in the profile repository, then run the instal
 | `glab mr merge/accept`, any `glab mr` command with `--auto-merge`, `glab release create/update/upload/delete`, `glab repo update/transfer/delete`, `glab ci trigger/run/run-trig` (also through glab's aliases `project`, `pipeline`, `pipe`, `ci create`), `glab api` calls that merge, publish, play a job or change remote branches | Confirmation prompt |
 | Read or write `.env`, `.env.*` (except `*.example`, `*.sample`, `*.template`, `*.dist`), keys and certificates (`*.key`, `*.pem`, `*.pfx`, `*.p12`) and private SSH keys with Claude's file tools, or read them with a file command in Bash (`cat`, `head`, `tail`, …) | Denied |
 | Write into `.git/`, lockfiles, `*.sops.*`/`*.enc.*` files | Denied with a hint to the right tool |
-| Claude waits for you | Desktop notification "Claude Code · <project>" (Windows toast, macOS Notification Center, `notify-send` on Linux); in iTerm2, Ghostty and kitty Claude Code's own notification instead, unless `preferredNotifChannel` turns it off |
+| Claude waits for you | Desktop notification "Claude Code · <project>" (Windows toast, macOS Notification Center, `notify-send` on Linux); in iTerm2, Ghostty and kitty (not inside tmux) Claude Code's own notification instead, unless `preferredNotifChannel` turns it off |
 | Relevant files changed (uncommitted, or committed since the branch left the default branch) and `check` is red | Claude must keep working; each red state blocks once |
 
 The secret rules do not cover a script or program that opens a file itself. To enforce them at the operating system level, enable Claude Code's sandbox with `/sandbox` (macOS, Linux and WSL2; not native Windows).

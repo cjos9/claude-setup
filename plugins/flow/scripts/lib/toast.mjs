@@ -51,7 +51,9 @@ const NATIVE_TERMINALS = [
 ];
 
 // True when Claude Code already notifies in this terminal, so a flow notification would be a duplicate.
+// Inside tmux the terminal's notification sequences do not get through, and kitty's variables leak in.
 export function terminalNotifies(env = process.env, channel = readNotifChannel()) {
+  if (env.TMUX) return false;
   const terminal = NATIVE_TERMINALS.find((candidate) => candidate.matches(env));
   if (!terminal) return false;
   return channel === undefined || channel === "auto" || terminal.channels.includes(channel);

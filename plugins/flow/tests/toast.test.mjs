@@ -125,7 +125,7 @@ test("iTerm2, Ghostty and kitty notify on their own under the default channel", 
 });
 
 test("other terminals and channels without a desktop notification keep the flow notification", () => {
-  for (const env of [{ TERM_PROGRAM: "Apple_Terminal" }, { TERM_PROGRAM: "vscode" }, { WT_SESSION: "x" }, {}]) {
+  for (const env of [{ TERM_PROGRAM: "Apple_Terminal" }, { TERM_PROGRAM: "vscode" }, { WT_SESSION: "x" }, {}, { KITTY_WINDOW_ID: "1", TERM: "tmux-256color", TMUX: "/tmp/tmux-1/default,1,0" }]) {
     assert.equal(terminalNotifies(env, undefined), false, JSON.stringify(env));
   }
   for (const channel of ["terminal_bell", "notifications_disabled", "kitty"]) {
