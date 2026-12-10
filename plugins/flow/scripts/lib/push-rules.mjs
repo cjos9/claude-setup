@@ -1,13 +1,17 @@
 // Decides whether a shell command publishes somewhere protected and needs the user's confirmation:
-// pushes to the default branch, tags, force pushes, auto-merges, and merges or releases through gh or glab.
+// pushes to the default branch, tags, force pushes (a lease only to those branches), auto-merges, and
+// merges or releases through gh or glab.
 // assessShipAction finds what only /flow:ship may do: push a branch, open a pull or merge request.
 import os from "node:os";
 
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 const RISKY_PUSH_FLAGS = new Set([
   "--tags", "--follow-tags", "--mirror", "--all", "--delete", "-d", "--prune",
-  "--force", "-f", "--force-with-lease", "--force-if-includes",
+  "--force", "-f",
 ]);
+// A lease only overwrites the remote ref when it still points where this clone last saw it, so it
+// cannot drop someone else's commits: it gets the same branch checks as a plain push.
+const LEASE_PUSH_FLAGS = new Set(["--force-with-lease", "--force-if-includes"]);
 const PUSH_OPTIONS_WITH_VALUE = new Set(["--repo", "--receive-pack", "--exec"]);
 // GitLab push options that merge the merge request as soon as its pipeline passes.
 const AUTO_MERGE_OPTION = /^merge_request\.(merge_when_pipeline_succeeds|auto_merge)(=|$)/;
@@ -236,7 +240,7 @@ function longPushOption(arg, next) {
 // git accepts any unambiguous prefix of a long option; a prefix of a risky option counts as it.
 function riskyLongFlag(name) {
   if (name.length < 3) return null;
-  return [...RISKY_PUSH_FLAGS].find((flag) => flag.startsWith("--") && flag.startsWith(name)) ?? null;
+  return [...RISKY_PUSH_FLAGS, ...LEASE_PUSH_FLAGS].find((flag) => flag.startsWith("--") && flag.startsWith(name)) ?? null;
 }
 
 // git bundles short options (-uf, -uo <v>); -o takes the rest of the cluster or the next word.

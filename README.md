@@ -155,7 +155,7 @@ Claude creates a branch (`feat/…`, `fix/…`, `chore/…`) and implements the 
 While Claude works, the setup protects you:
 
 - **Stop check**: when relevant files changed on the branch, committed or not, Claude cannot end its turn while `.claude/flow.json`'s `check` fails. It fixes the build or tells you why the failure is unrelated.
-- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes, auto-merges and merges ask you first, also in auto mode. Approve only if you intend exactly that. Outside `/flow:ship`, any other push and opening a pull or merge request through `git`, `gh` or `glab` in Bash or PowerShell are denied. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
+- **Guards**: pushes to the default branch (`main`, `master` or the repository's own), tag pushes, force pushes (`--force-with-lease` only to those branches), auto-merges and merges ask you first, also in auto mode. Approve only if you intend exactly that. Outside `/flow:ship`, any other push and opening a pull or merge request through `git`, `gh` or `glab` in Bash or PowerShell are denied. Secrets (`.env`, keys) stay closed to Claude's file tools and shell file commands (see [What the guards do](#what-the-guards-do)).
 - **Notifications**: when Claude waits for you, a desktop notification appears.
 
 Your job in this step: answer questions, approve or reject prompts, and look at intermediate results when Claude reports them.
@@ -228,7 +228,7 @@ On the other machines: `git pull` in the profile repository, then run the instal
 
 | Situation | Result |
 | --- | --- |
-| Push to the default branch (`main`, `master`, or the branch the remote's `HEAD` names; explicit or as current branch), tag push, force push, `--delete`/`--mirror`/`--all`, or a push whose branch the guard cannot determine (e.g. `--git-dir`) | Confirmation prompt, also in auto mode |
+| Push to the default branch (`main`, `master`, or the branch the remote's `HEAD` names; explicit or as current branch), tag push, force push (`--force-with-lease` on a feature branch passes), `--delete`/`--mirror`/`--all`, or a push whose branch the guard cannot determine (e.g. `--git-dir`) | Confirmation prompt, also in auto mode |
 | Any other push (except `--dry-run`), `gh pr create`, `glab mr create`, and `gh api`/`glab api` calls that open a pull or merge request, outside a `/flow:ship` turn | Denied with a hint to `/flow:ship`; `/flow:ship` allows them until its turn ends (at most two hours) |
 | Push options `merge_request.merge_when_pipeline_succeeds` or `merge_request.auto_merge`, also through `git -c push.pushOption=…` | Confirmation prompt |
 | `gh pr merge`, `gh release create/edit/delete`, `gh repo edit/rename/archive/delete`, `gh workflow run`, `gh api` calls that merge or change releases | Confirmation prompt |

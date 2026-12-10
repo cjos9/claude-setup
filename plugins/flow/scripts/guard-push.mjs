@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: asks the user before Claude pushes to the default branch (or main/master), pushes
-// tags, force-pushes, requests an auto-merge, merges a pull or merge request, starts a
-// deploy-capable pipeline or publishes a release. Outside /flow:ship it denies every other push and
+// tags, force-pushes (with a lease, only to those branches), requests an auto-merge, merges a pull
+// or merge request, starts a deploy-capable pipeline or publishes a release. Outside /flow:ship it denies every other push and
 // the opening of a pull or merge request. Every other command passes untouched.
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";

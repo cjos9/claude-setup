@@ -63,7 +63,7 @@ test("tags ask", () => {
 test("force, mirror, all and delete ask", () => {
   for (const command of [
     "git push -f",
-    "git push --force-with-lease=feat/x",
+    "git push --force",
     "git push origin +feat/x",
     "git push --mirror",
     "git push --all",
@@ -72,6 +72,26 @@ test("force, mirror, all and delete ask", () => {
   ]) {
     assert.ok(assessCommand(command, on("feat/x")), command);
   }
+});
+
+test("force-with-lease updates a feature branch without asking", () => {
+  for (const command of [
+    "git push --force-with-lease",
+    "git push --force-with-lease=feat/x",
+    "git push --force-with-lease --force-if-includes origin feat/x",
+    "git push --force-with-lease origin HEAD",
+    "git push --force-w",
+  ]) {
+    assert.equal(assessCommand(command, on("feat/x")), null, command);
+  }
+});
+
+test("force-with-lease still asks for main, the default branch and forced refspecs", () => {
+  assert.match(assessCommand("git push --force-with-lease", on("main")), /main/);
+  assert.match(assessCommand("git push --force-with-lease origin main", on("feat/x")), /main/);
+  assert.match(assessCommand("git push --force-with-lease", withDefault("develop", "develop")), /develop/);
+  assert.match(assessCommand("git push --force-with-lease origin +feat/x", on("feat/x")), /force-updates/);
+  assert.ok(assessCommand("git push --force-with-lease -f", on("feat/x")), "a plain -f next to it still asks");
 });
 
 test("git -C uses that directory's branch", () => {
