@@ -1,5 +1,6 @@
 // Decides whether a shell command publishes somewhere protected and needs the user's confirmation:
-// pushes to the default branch, tags, force pushes (a lease only to those branches), auto-merges, and
+// pushes to the default branch, tags, force pushes (a lease with --force-if-includes only to those
+// branches), auto-merges, and
 // merges or releases through gh or glab.
 // assessShipAction finds what only /flow:ship may do: push a branch, open a pull or merge request.
 import os from "node:os";
@@ -9,8 +10,9 @@ const RISKY_PUSH_FLAGS = new Set([
   "--tags", "--follow-tags", "--mirror", "--all", "--delete", "-d", "--prune",
   "--force", "-f",
 ]);
-// A lease only overwrites the remote ref when it still points where this clone last saw it, so it
-// cannot drop someone else's commits: it gets the same branch checks as a plain push.
+// A lease alone only compares the remote ref with the remote-tracking ref, which every fetch moves:
+// after one it drops commits like --force. With --force-if-includes git also checks that the
+// fetched commits are part of the local branch, so the pair gets the same branch checks as a plain push.
 const LEASE_PUSH_FLAGS = new Set(["--force-with-lease", "--force-if-includes"]);
 const PUSH_OPTIONS_WITH_VALUE = new Set(["--repo", "--receive-pack", "--exec"]);
 // GitLab push options that merge the merge request as soon as its pipeline passes.
@@ -337,6 +339,9 @@ function assessGitPush(args, dir, ctx) {
   }
   const risky = flags.find((flag) => RISKY_PUSH_FLAGS.has(flag));
   if (risky) return `git push ${risky} rewrites, deletes or publishes more than one feature branch`;
+  if (flags.includes("--force-with-lease") && !flags.includes("--force-if-includes")) {
+    return "git push --force-with-lease without --force-if-includes drops commits that were fetched but not integrated";
+  }
   if (autoMerge) return `git push -o ${autoMerge} merges automatically once the pipeline passes, which may deploy`;
 
   // "" is a detached HEAD (nothing to push by default); null means the branch could not be read.

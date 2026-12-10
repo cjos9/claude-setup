@@ -74,23 +74,36 @@ test("force, mirror, all and delete ask", () => {
   }
 });
 
-test("force-with-lease updates a feature branch without asking", () => {
+test("force-with-lease with force-if-includes updates a feature branch without asking", () => {
   for (const command of [
-    "git push --force-with-lease",
-    "git push --force-with-lease=feat/x",
+    "git push --force-with-lease --force-if-includes",
+    "git push --force-with-lease=feat/x --force-if-includes",
     "git push --force-with-lease --force-if-includes origin feat/x",
-    "git push --force-with-lease origin HEAD",
-    "git push --force-w",
+    "git push --force-if-includes --force-with-lease origin HEAD",
+    "git push --force-w --force-if",
+    "git push --force-if-includes",
   ]) {
     assert.equal(assessCommand(command, on("feat/x")), null, command);
   }
 });
 
+test("force-with-lease without force-if-includes asks: after a fetch it drops commits like --force", () => {
+  for (const command of [
+    "git push --force-with-lease",
+    "git push --force-with-lease=feat/x",
+    "git push --force-with-lease origin HEAD",
+    "git push --force-w",
+  ]) {
+    assert.match(assessCommand(command, on("feat/x")) ?? "", /force-if-includes/, command);
+  }
+});
+
 test("force-with-lease still asks for main, the default branch and forced refspecs", () => {
-  assert.match(assessCommand("git push --force-with-lease", on("main")), /main/);
-  assert.match(assessCommand("git push --force-with-lease origin main", on("feat/x")), /main/);
-  assert.match(assessCommand("git push --force-with-lease", withDefault("develop", "develop")), /develop/);
-  assert.match(assessCommand("git push --force-with-lease origin +feat/x", on("feat/x")), /force-updates/);
+  const lease = "git push --force-with-lease --force-if-includes";
+  assert.match(assessCommand(lease, on("main")), /main/);
+  assert.match(assessCommand(`${lease} origin main`, on("feat/x")), /main/);
+  assert.match(assessCommand(lease, withDefault("develop", "develop")), /develop/);
+  assert.match(assessCommand(`${lease} origin +feat/x`, on("feat/x")), /force-updates/);
   assert.ok(assessCommand("git push --force-with-lease -f", on("feat/x")), "a plain -f next to it still asks");
 });
 
