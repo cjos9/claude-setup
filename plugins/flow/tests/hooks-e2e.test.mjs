@@ -143,6 +143,22 @@ test("the gate stays open while the stop hook keeps Claude working", (t) => {
   assert.equal(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout, "");
 });
 
+test("merge opens the merge gate for its turn and tells Claude the steps", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  const prompt = (text) => ({ hook_event_name: "UserPromptSubmit", prompt: text, session_id: "session-1", prompt_id: "p1", cwd: os.tmpdir() });
+  const other = runScript("merge-on-word.mjs", prompt("merge it"), env);
+  assert.equal(other.status, 0);
+  assert.equal(other.stdout, "");
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const result = runScript("merge-on-word.mjs", prompt("merge"), env);
+  const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /gh pr checks/);
+  assert.doesNotMatch(context, /\$\{CLAUDE_PLUGIN_ROOT\}/, "the plugin root is filled in");
+  assert.ok(context.includes(path.join(SCRIPTS, "review-state.mjs")), "the review-state path is absolute");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1", readOnly: true }), true);
+});
+
 test("the stop hook closes the merge gate too", (t) => {
   const repo = tempRepo({ branch: "feat/x" });
   t.after(repo.cleanup);
@@ -227,7 +243,7 @@ test("check-on-stop blocks on a failing check", (t) => {
 });
 
 test("malformed input never blocks", () => {
-  for (const script of ["guard-push.mjs", "protect-files.mjs", "check-on-stop.mjs", "notify.mjs"]) {
+  for (const script of ["guard-push.mjs", "protect-files.mjs", "check-on-stop.mjs", "notify.mjs", "merge-on-word.mjs"]) {
     for (const input of ["not json", "", "{}"]) {
       const result = runScript(script, input);
       assert.equal(result.status, 0, `${script} with ${JSON.stringify(input)}`);
@@ -241,6 +257,6 @@ test("hooks.json registers every script in exec form", () => {
   const { hooks } = JSON.parse(fs.readFileSync(file, "utf8"));
   const commands = Object.values(hooks).flat().flatMap((group) => group.hooks);
   const scripts = commands.map((hook) => hook.args[0].replace("${CLAUDE_PLUGIN_ROOT}/scripts/", ""));
-  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "notify.mjs", "protect-files.mjs", "update-notice.mjs"]);
+  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "merge-on-word.mjs", "notify.mjs", "protect-files.mjs", "update-notice.mjs"]);
   for (const hook of commands) assert.equal(hook.command, "node");
 });
