@@ -1,6 +1,15 @@
 {
   "check": "node --test",
-  "checkOn": [".mjs", ".md", ".json", ".sh"],
+  "checkOn": [
+    ".mjs",
+    "SKILL.md",
+    "merge.md",
+    "stacks.md",
+    ".template.md",
+    "example/CLAUDE.md",
+    ".json",
+    ".sh"
+  ],
   "test": "node --test && claude plugin validate . && claude plugin validate plugins/flow",
   "timeoutSec": 300
 }

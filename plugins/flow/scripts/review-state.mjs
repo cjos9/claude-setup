@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // /flow:ship's review record for the current branch, as JSON.
-//   review-state.mjs                    mode (full, incremental), base, since, rebased, reason
+//   review-state.mjs                    mode (full, incremental), base, since, rebased, reason,
+//                                       review (done, pending, null), coversHead (no commit since done)
 //   review-state.mjs pending [--draft]  a background report is out; --draft: the request opens as a draft
-//   review-state.mjs done               the full review's findings are handled
+//   review-state.mjs done               the review's findings are handled, as of the current HEAD
 //   review-state.mjs ready              after the push; markReady: mark ship's draft ready, once
 import { recordReview, reviewState } from "./lib/review-state.mjs";
 

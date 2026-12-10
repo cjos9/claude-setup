@@ -11,7 +11,7 @@ A generic Claude Code setup for Windows, macOS and Linux: `template/` (settings 
 
 ## Rules
 
-- Hooks and installer are dependency-free Node ESM. Hook errors must fail open (exit 0, no stdout). guard-push answers `ask`, and `deny` for pushes and new pull or merge requests outside `/flow:ship` (the ship gate in `scripts/lib/ship-gate.mjs`); protect-files answers `deny`, check-on-stop blocks with `{"decision":"block"}`.
+- Hooks and installer are dependency-free Node ESM. Hook errors must fail open (exit 0, no stdout). guard-push answers `ask`, `deny` for pushes and new pull or merge requests outside `/flow:ship` (the ship gate in `scripts/lib/ship-gate.mjs`), and `allow` for a plain merge in the turn where the user wrote `merge` (the merge gate, opened by merge-on-word); protect-files answers `deny`, check-on-stop blocks with `{"decision":"block"}`.
 - Every guard change gets a test in `plugins/flow/tests`; each bypass found so far is pinned there.
 - guard-push catches mistakes in commands as Claude writes them, not deliberate evasion. Pushes through shell expansion (`eval`, variables, `xargs`, piping into a shell), git aliases or scripts are left to auto mode's classifier and the forge's branch protection: don't grow the parser for them.
 - Nothing personal in this repository: no personal profiles (only `profiles/example`), no user names, distros, versions, projects or hosts in `template/`, `plugins/`, `scripts/` or tests. Machine facts, forges and accounts come from `scripts/lib/machine.mjs`.

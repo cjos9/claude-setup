@@ -1,13 +1,19 @@
 // Decides whether a shell command publishes somewhere protected and needs the user's confirmation:
-// pushes to the default branch, tags, force pushes, auto-merges, and merges or releases through gh or glab.
+// pushes to the default branch, tags, force pushes (a lease with --force-if-includes only to those
+// branches), auto-merges, and
+// merges or releases through gh or glab.
 // assessShipAction finds what only /flow:ship may do: push a branch, open a pull or merge request.
 import os from "node:os";
 
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 const RISKY_PUSH_FLAGS = new Set([
   "--tags", "--follow-tags", "--mirror", "--all", "--delete", "-d", "--prune",
-  "--force", "-f", "--force-with-lease", "--force-if-includes",
+  "--force", "-f",
 ]);
+// A lease alone only compares the remote ref with the remote-tracking ref, which every fetch moves:
+// after one it drops commits like --force. With --force-if-includes git also checks that the
+// fetched commits are part of the local branch, so the pair gets the same branch checks as a plain push.
+const LEASE_PUSH_FLAGS = new Set(["--force-with-lease", "--force-if-includes"]);
 const PUSH_OPTIONS_WITH_VALUE = new Set(["--repo", "--receive-pack", "--exec"]);
 // GitLab push options that merge the merge request as soon as its pipeline passes.
 const AUTO_MERGE_OPTION = /^merge_request\.(merge_when_pipeline_succeeds|auto_merge)(=|$)/;
@@ -55,6 +61,13 @@ const FORGE_RISKS = {
 const API_RISKY_ENDPOINT = {
   gh: /(^|\/)(pulls\/\d+\/merge|merges|releases(\/.*)?)$/,
   glab: /(^|\/)(merge_requests\/\d+\/merge|releases(\/.*)?|repository\/tags(\/.*)?|jobs\/\d+\/play)$/,
+};
+// Commands that merge one pull or merge request: what the user's merge word allows.
+const MERGE_COMMANDS = { gh: { pr: new Set(["merge"]) }, glab: { mr: new Set(["merge", "accept"]) } };
+// REST endpoints that create, move or delete remote branches and tags, per CLI.
+const API_REF_ENDPOINT = {
+  gh: /(^|\/)git\/refs(\/.*)?$/,
+  glab: /(^|\/)repository\/branches(\/.*)?$/,
 };
 // REST endpoints that open a pull or merge request, per CLI.
 const API_REQUEST_ENDPOINT = {
@@ -147,6 +160,11 @@ function shellSegments(command) {
   return segments;
 }
 
+// The simple commands of a command line, split like a shell (separators inside quotes stay).
+export function splitShellCommands(command) {
+  return shellSegments(command).filter((segment) => segment !== "(" && segment !== ")");
+}
+
 // Shell-word tokenizer: a word may join quoted and unquoted parts (NAME="a b"); quotes are dropped,
 // and a quote without its partner (left over from splitting) is ignored.
 export function tokenize(text) {
@@ -236,7 +254,7 @@ function longPushOption(arg, next) {
 // git accepts any unambiguous prefix of a long option; a prefix of a risky option counts as it.
 function riskyLongFlag(name) {
   if (name.length < 3) return null;
-  return [...RISKY_PUSH_FLAGS].find((flag) => flag.startsWith("--") && flag.startsWith(name)) ?? null;
+  return [...RISKY_PUSH_FLAGS, ...LEASE_PUSH_FLAGS].find((flag) => flag.startsWith("--") && flag.startsWith(name)) ?? null;
 }
 
 // git bundles short options (-uf, -uo <v>); -o takes the rest of the cluster or the next word.
@@ -321,6 +339,9 @@ function assessGitPush(args, dir, ctx) {
   }
   const risky = flags.find((flag) => RISKY_PUSH_FLAGS.has(flag));
   if (risky) return `git push ${risky} rewrites, deletes or publishes more than one feature branch`;
+  if (flags.includes("--force-with-lease") && !flags.includes("--force-if-includes")) {
+    return "git push --force-with-lease without --force-if-includes drops commits that were fetched but not integrated";
+  }
   if (autoMerge) return `git push -o ${autoMerge} merges automatically once the pipeline passes, which may deploy`;
 
   // "" is a detached HEAD (nothing to push by default); null means the branch could not be read.
@@ -372,12 +393,15 @@ function assessApi(cli, args, endpoints = API_RISKY_ENDPOINT, effect = "merges o
 
 const unalias = (table, key) => (Object.hasOwn(table, key) ? table[key] : key);
 
+// An option that is on: --flag, or --flag=<anything but false>.
+const flagOn = (args, name) => args.some((arg) => new RegExp(`^--${name}(=(?!false$).*)?$`).test(arg));
+
 function assessForgeCli(cli, args, mode) {
   let [group, action] = args;
   if (group === "api") {
     return mode === "ship"
       ? assessApi(cli, args.slice(1), API_REQUEST_ENDPOINT, "opens a pull or merge request")
-      : assessApi(cli, args.slice(1));
+      : assessApi(cli, args.slice(1)) ?? assessApi(cli, args.slice(1), API_REF_ENDPOINT, "changes or deletes a remote branch or tag");
   }
   if (cli === "glab") {
     group = unalias(GLAB_GROUP_ALIASES, group);
@@ -387,9 +411,13 @@ function assessForgeCli(cli, args, mode) {
     return REQUEST_COMMANDS[cli][group]?.has(action) ? `${cli} ${group} ${action} opens a pull or merge request` : null;
   }
   if (cli === "glab") {
-    if (group === "mr" && args.some((arg) => /^--auto-merge(=(?!false$).*)?$/.test(arg))) {
+    if (group === "mr" && flagOn(args, "auto-merge")) {
       return `glab mr ${action} --auto-merge merges automatically once the pipeline passes, which may deploy`;
     }
+  }
+  if (cli === "gh" && group === "pr" && action === "merge") {
+    if (flagOn(args, "auto")) return "gh pr merge --auto merges automatically once checks pass, which may deploy";
+    if (flagOn(args, "admin")) return "gh pr merge --admin bypasses branch protection";
   }
   const risks = Object.hasOwn(FORGE_RISKS[cli], group) ? FORGE_RISKS[cli][group] : null;
   return risks && Object.hasOwn(risks, action) ? risks[action] : null;
@@ -591,6 +619,22 @@ function assessText(command, ctx) {
 // remote's default branch as the repository in dir knows it, or null. shell is "bash" or "powershell".
 export function assessCommand(command, options = {}) {
   return assess(command, options, "ask");
+}
+
+// What the user's merge word allows: one lone `gh pr merge` or `glab mr merge|accept` of a request in
+// this repository, with nothing chained, piped, redirected or expanded next to it, no -R/--repo or URL, no
+// --auto or --admin, and for glab an explicit --auto-merge=false (glab merges automatically by
+// default). Anything else gets the guard's usual answer.
+export function isPlainMerge(command) {
+  if (typeof command !== "string" || /[;&|<>()`$\r\n{}]/.test(command)) return false;
+  const [program, group, action, ...rest] = tokenize(command);
+  const cli = program === undefined ? null : programName(program);
+  if ((cli !== "gh" && cli !== "glab") || !MERGE_COMMANDS[cli][group]?.has(action)) return false;
+  // -R/--repo or a request URL can name another repository's request.
+  if (rest.some((arg) => /^(-R|--repo)(=|$)|^-R.|:\/\//.test(arg))) return false;
+  if (cli === "gh") return !flagOn(rest, "auto") && !flagOn(rest, "admin");
+  if (!rest.includes("--auto-merge=false") || flagOn(rest, "when-pipeline-succeeds")) return false;
+  return !rest.some((arg) => /^-w$|^--auto-merge(=(?!false$).*)?$/.test(arg));
 }
 
 // What only /flow:ship may do: push a branch (any push but --dry-run) or open a pull or merge

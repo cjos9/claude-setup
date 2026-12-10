@@ -36,6 +36,8 @@ test("a branch without a review record gets the full review against the remote's
       since: null,
       rebased: false,
       reason: "no full review recorded for the branch on this machine",
+      review: null,
+      coversHead: false,
     });
   } finally {
     repo.cleanup();
@@ -62,7 +64,7 @@ test("a done review checks only what is new since the last push", () => {
     repo.write("b.txt", "b\n");
     repo.git("add", ".");
     repo.git("commit", "-q", "-m", "fix: b");
-    assert.deepEqual(state(repo), { mode: "incremental", base: "origin/main", since: "origin/feat/x", rebased: false, reason: "the full review is done" });
+    assert.deepEqual(state(repo), { mode: "incremental", base: "origin/main", since: "origin/feat/x", rebased: false, reason: "the full review is done", review: "done", coversHead: false });
   } finally {
     repo.cleanup();
   }
@@ -132,6 +134,49 @@ test("run as a script, it records and reports the review", () => {
     const wrong = script("finished");
     assert.equal(wrong.status, 1);
     assert.match(JSON.parse(wrong.stdout).error, /unknown review state/);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("done covers the commit it was recorded on", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    recordReview(repo.dir, "done");
+    assert.equal(state(repo).review, "done");
+    assert.equal(state(repo).coversHead, true);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("a commit after done is not covered", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    recordReview(repo.dir, "done");
+    repo.write("b.txt", "b\n");
+    repo.git("add", ".");
+    repo.git("commit", "-q", "-m", "fix: b");
+    const after = state(repo);
+    assert.equal(after.review, "done");
+    assert.equal(after.coversHead, false);
+    assert.equal(after.mode, "incremental");
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("pending and no record do not cover HEAD", () => {
+  const repo = shippedRepo();
+  try {
+    repo.push();
+    assert.equal(state(repo).review, null);
+    assert.equal(state(repo).coversHead, false);
+    recordReview(repo.dir, "pending");
+    assert.equal(state(repo).review, "pending");
+    assert.equal(state(repo).coversHead, false);
   } finally {
     repo.cleanup();
   }

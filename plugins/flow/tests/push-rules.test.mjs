@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessCommand, assessShipAction, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
+import { assessCommand, isPlainMerge, assessShipAction, nativeDir, splitCommands, tokenize } from "../scripts/lib/push-rules.mjs";
 
 const on = (branch) => ({ branchOf: () => branch });
 
@@ -63,7 +63,7 @@ test("tags ask", () => {
 test("force, mirror, all and delete ask", () => {
   for (const command of [
     "git push -f",
-    "git push --force-with-lease=feat/x",
+    "git push --force",
     "git push origin +feat/x",
     "git push --mirror",
     "git push --all",
@@ -72,6 +72,39 @@ test("force, mirror, all and delete ask", () => {
   ]) {
     assert.ok(assessCommand(command, on("feat/x")), command);
   }
+});
+
+test("force-with-lease with force-if-includes updates a feature branch without asking", () => {
+  for (const command of [
+    "git push --force-with-lease --force-if-includes",
+    "git push --force-with-lease=feat/x --force-if-includes",
+    "git push --force-with-lease --force-if-includes origin feat/x",
+    "git push --force-if-includes --force-with-lease origin HEAD",
+    "git push --force-w --force-if",
+    "git push --force-if-includes",
+  ]) {
+    assert.equal(assessCommand(command, on("feat/x")), null, command);
+  }
+});
+
+test("force-with-lease without force-if-includes asks: after a fetch it drops commits like --force", () => {
+  for (const command of [
+    "git push --force-with-lease",
+    "git push --force-with-lease=feat/x",
+    "git push --force-with-lease origin HEAD",
+    "git push --force-w",
+  ]) {
+    assert.match(assessCommand(command, on("feat/x")) ?? "", /force-if-includes/, command);
+  }
+});
+
+test("force-with-lease still asks for main, the default branch and forced refspecs", () => {
+  const lease = "git push --force-with-lease --force-if-includes";
+  assert.match(assessCommand(lease, on("main")), /main/);
+  assert.match(assessCommand(`${lease} origin main`, on("feat/x")), /main/);
+  assert.match(assessCommand(lease, withDefault("develop", "develop")), /develop/);
+  assert.match(assessCommand(`${lease} origin +feat/x`, on("feat/x")), /force-updates/);
+  assert.ok(assessCommand("git push --force-with-lease -f", on("feat/x")), "a plain -f next to it still asks");
 });
 
 test("git -C uses that directory's branch", () => {
@@ -538,4 +571,59 @@ test("marking a request ready or draft and rewriting its description are no ship
     assert.equal(assessShipAction(command), null, command);
     assert.equal(assessCommand(command, on("feat/x")), null, command);
   }
+});
+
+test("isPlainMerge accepts one lone merge of the current repository's request", () => {
+  for (const command of [
+    "gh pr merge 5 --merge",
+    "gh pr merge 5 --merge --delete-branch --match-head-commit abc123",
+    "glab mr merge 5 --auto-merge=false --remove-source-branch --yes --sha abc123",
+    "glab mr accept 5 --auto-merge=false --yes",
+  ]) {
+    assert.equal(isPlainMerge(command), true, command);
+  }
+});
+
+test("isPlainMerge refuses anything next to the merge, auto-merge, admin and other repositories", () => {
+  for (const command of [
+    "gh pr merge 5 --merge && git reset --hard HEAD~3",
+    "gh pr merge 5 --merge; echo x > out.txt",
+    "gh pr merge 5 --merge | tee log",
+    "gh pr merge 5 --merge > out.txt",
+    "gh pr merge 5 --merge\ngit push --force",
+    "gh pr merge $(echo 5) --merge",
+    "(gh pr merge 5 --merge)",
+    "gh pr merge 5 --auto",
+    "gh pr merge 5 --admin",
+    "gh pr merge 7 -R other/repo --merge",
+    "gh pr merge 7 --repo=other/repo --merge",
+    "gh pr merge https://github.com/other/repo/pull/7 --merge",
+    "glab mr merge https://gitlab.com/other/repo/-/merge_requests/7 --auto-merge=false --yes",
+    "glab mr merge 5 --yes",
+    "glab mr merge 5 --auto-merge --yes",
+    "glab mr merge 5 --auto-merge=false --when-pipeline-succeeds --yes",
+    "gh api -X PUT repos/o/r/pulls/5/merge",
+    "gh pr close 5",
+    "gh release create v1",
+    "git push",
+  ]) {
+    assert.equal(isPlainMerge(command), false, command);
+  }
+});
+
+test("gh pr merge --auto and --admin ask with their own reason", () => {
+  assert.match(assessCommand("gh pr merge 5 --auto", on("feat/x")), /automatically/);
+  assert.match(assessCommand("gh pr merge 5 --admin", on("feat/x")), /admin/);
+});
+
+test("gh api and glab api calls that change or delete remote branches and tags ask", () => {
+  for (const command of [
+    "gh api -X DELETE repos/o/r/git/refs/heads/main",
+    "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true",
+    "gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc",
+    "glab api -X DELETE projects/1/repository/branches/main",
+  ]) {
+    assert.match(assessCommand(command, on("feat/x")) ?? "", /branch or tag/, command);
+  }
+  assert.equal(assessCommand("gh api repos/o/r/git/refs/heads/main", on("feat/x")), null, "reading a ref passes");
 });

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { isGateOpen, openGate } from "../scripts/lib/ship-gate.mjs";
 import { SCRIPTS, runScript, tempRepo } from "./helpers.mjs";
 
 const decision = (stdout) => JSON.parse(stdout).hookSpecificOutput.permissionDecision;
@@ -142,6 +143,116 @@ test("the gate stays open while the stop hook keeps Claude working", (t) => {
   assert.equal(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout, "");
 });
 
+test("merge opens the merge gate for its turn and tells Claude the steps", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  const prompt = (text) => ({ hook_event_name: "UserPromptSubmit", prompt: text, session_id: "session-1", prompt_id: "p1", cwd: os.tmpdir() });
+  const other = runScript("merge-on-word.mjs", prompt("merge it"), env);
+  assert.equal(other.status, 0);
+  assert.equal(other.stdout, "");
+  assert.deepEqual(fs.readdirSync(dir), []);
+  const result = runScript("merge-on-word.mjs", prompt("merge"), env);
+  const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  assert.match(context, /gh pr checks/);
+  assert.doesNotMatch(context, /\$\{CLAUDE_PLUGIN_ROOT\}/, "the plugin root is filled in");
+  // merge.md joins with "/", so on Windows the filled-in path mixes separators, which node accepts.
+  const reviewState = `${path.dirname(SCRIPTS)}/scripts/review-state.mjs`;
+  assert.ok(path.isAbsolute(reviewState));
+  assert.ok(context.includes(reviewState), "the review-state path is absolute");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1" }), true);
+});
+
+test("any other prompt closes a merge gate left open", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  openGate("session-1", { dir, kind: "merge" });
+  const result = runScript("merge-on-word.mjs", { hook_event_name: "UserPromptSubmit", prompt: "what changed?", session_id: "session-1" }, env);
+  assert.equal(result.stdout, "");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge" }), false);
+});
+
+test("the merge gate opens unbound, so the turn's first merge binds it", (t) => {
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  runScript("merge-on-word.mjs", { hook_event_name: "UserPromptSubmit", prompt: "merge", session_id: "session-1", prompt_id: "from-prompt-hook" }, env);
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "from-tool-hook" }), true, "a differing prompt id from the tool hook still matches");
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "later" }), false);
+});
+
+test("the merge turn's first shell call binds the merge gate, so a later turn cannot use it", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge" });
+  runScript("guard-push.mjs", { ...inSession("gh pr checks", repo.dir), prompt_id: "merge-turn" }, env);
+  const later = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "later-turn" }, env);
+  assert.equal(decision(later.stdout), "ask");
+});
+
+test("an open merge gate allows a plain merge without asking", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "p1" }, env);
+  assert.equal(decision(result.stdout), "allow");
+});
+
+test("an open merge gate does not allow commands chained to the merge", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  for (const command of ["gh pr merge 5 --merge && git reset --hard HEAD~3", "gh pr merge 5 --merge; echo x > out.txt"]) {
+    const result = runScript("guard-push.mjs", { ...inSession(command, repo.dir), prompt_id: "p1" }, env);
+    assert.notEqual(decision(result.stdout), "allow", command);
+  }
+});
+
+test("a closed, foreign or later merge gate still asks", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  const merge = (promptId) => ({ ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: promptId });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p1"), env).stdout), "ask", "no gate");
+  openGate("session-2", { dir, kind: "merge", promptId: "p1" });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p1"), env).stdout), "ask", "another session's gate");
+  openGate("session-1", { dir, kind: "merge", promptId: "p1" });
+  assert.equal(decision(runScript("guard-push.mjs", merge("p2"), env).stdout), "ask", "a later turn");
+});
+
+test("a subagent does not bind the merge gate", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge" });
+  const agent = { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "p1", agent_id: "a1" };
+  assert.equal(decision(runScript("guard-push.mjs", agent, env).stdout), "ask");
+});
+
+test("the merge gate does not open pushes", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge", promptId: "p1" });
+  const result = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge && git push -u origin HEAD", repo.dir), prompt_id: "p1" }, env);
+  assert.equal(decision(result.stdout), "ask", "a chained command gets the guard's usual answer, never allow");
+});
+
+test("the stop hook closes the merge gate too", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  openGate("session-1", { dir });
+  openGate("session-1", { dir, kind: "merge" });
+  const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1" }, env);
+  assert.equal(stop.stdout, "");
+  assert.equal(isGateOpen("session-1", { dir }), false);
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge" }), false);
+});
+
 test("the gate of an interrupted /flow:ship turn is closed for the next prompt", (t) => {
   const repo = tempRepo({ branch: "feat/x" });
   t.after(repo.cleanup);
@@ -213,7 +324,7 @@ test("check-on-stop blocks on a failing check", (t) => {
 });
 
 test("malformed input never blocks", () => {
-  for (const script of ["guard-push.mjs", "protect-files.mjs", "check-on-stop.mjs", "notify.mjs"]) {
+  for (const script of ["guard-push.mjs", "protect-files.mjs", "check-on-stop.mjs", "notify.mjs", "merge-on-word.mjs"]) {
     for (const input of ["not json", "", "{}"]) {
       const result = runScript(script, input);
       assert.equal(result.status, 0, `${script} with ${JSON.stringify(input)}`);
@@ -227,6 +338,6 @@ test("hooks.json registers every script in exec form", () => {
   const { hooks } = JSON.parse(fs.readFileSync(file, "utf8"));
   const commands = Object.values(hooks).flat().flatMap((group) => group.hooks);
   const scripts = commands.map((hook) => hook.args[0].replace("${CLAUDE_PLUGIN_ROOT}/scripts/", ""));
-  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "notify.mjs", "protect-files.mjs", "update-notice.mjs"]);
+  assert.deepEqual(scripts.sort(), ["check-on-stop.mjs", "guard-push.mjs", "merge-on-word.mjs", "notify.mjs", "protect-files.mjs", "update-notice.mjs"]);
   for (const hook of commands) assert.equal(hook.command, "node");
 });

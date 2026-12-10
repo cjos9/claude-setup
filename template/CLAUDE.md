@@ -4,7 +4,8 @@ These rules come from the claude-setup template. Personal rules follow in the pr
 
 ## Git
 
-- One branch per task (`feat/...`, `fix/...`, `chore/...`). Never commit, merge or push to the repository's default branch (`main`, `master` or whatever it uses) directly, not even locally; changes reach it through pull or merge requests the user merges.
+- One branch per issue or per request from the user (`feat/...`, `fix/...`, `chore/...`). What follows from the work (tests, docs, code the change pulls along) and what you find along the way goes onto that branch in the same pass: no follow-up branches, follow-up lists or follow-up issues. Raise a find that is a large undertaking of its own (a new feature, a redesign) with the user first. A new request unrelated to the open branch gets its own branch. In someone else's project (a fork, or a project the user does not maintain), take only what the task needs and name other finds to the user.
+- Never commit, merge or push to the repository's default branch (`main`, `master` or whatever it uses) directly, not even locally; changes reach it through pull or merge requests, merged when the user writes `merge`.
 - Conventional Commits in English. Small commits that each build.
 - Parallel work goes into worktrees (`claude --worktree <name>`), never two sessions in one checkout.
 - Before creating a branch, `git fetch` and branch from the remote's default branch. A repository's own CLAUDE.md rules (commit format, attribution) override these defaults.
@@ -16,7 +17,7 @@ These rules come from the claude-setup template. Personal rules follow in the pr
 - Judge a test run by the command's exit code, never by filtered output.
 - After two failed attempts at the same problem, stop, say what you learned and propose a different approach instead of a third variation.
 - Delegate broad searches and investigations to subagents so the main context stays small.
-- When work is ready for a pull or merge request, point to `/flow:ship` and stop there, also when a skill offers its own way to finish the branch (local merge, push, pull request): only `/flow:ship` pushes branches and opens requests. When you learned something about a project that belongs in its CLAUDE.md, suggest `/revise-claude-md`.
+- When work is ready for a pull or merge request, point to `/flow:ship` and stop there, also when a skill offers its own way to finish the branch (local merge, push, pull request): only `/flow:ship` pushes branches and opens requests. The user reads the request and writes `merge`; the flow plugin then hands you the merge steps. When you learned something about a project that belongs in its CLAUDE.md, suggest `/revise-claude-md`.
 - Prefer CLIs over MCP servers: the forge's CLI (`gh` for GitHub, `glab` for GitLab) and `docker` for containers.
 
 ## Code
