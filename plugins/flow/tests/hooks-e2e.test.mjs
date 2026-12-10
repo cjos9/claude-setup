@@ -155,7 +155,10 @@ test("merge opens the merge gate for its turn and tells Claude the steps", (t) =
   const context = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   assert.match(context, /gh pr checks/);
   assert.doesNotMatch(context, /\$\{CLAUDE_PLUGIN_ROOT\}/, "the plugin root is filled in");
-  assert.ok(context.includes(path.join(SCRIPTS, "review-state.mjs")), "the review-state path is absolute");
+  // merge.md joins with "/", so on Windows the filled-in path mixes separators, which node accepts.
+  const reviewState = `${path.dirname(SCRIPTS)}/scripts/review-state.mjs`;
+  assert.ok(path.isAbsolute(reviewState));
+  assert.ok(context.includes(reviewState), "the review-state path is absolute");
   assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "p1" }), true);
 });
 
