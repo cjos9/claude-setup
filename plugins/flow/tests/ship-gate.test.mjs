@@ -98,3 +98,22 @@ test("binding the gate leaves no temporary file behind", (t) => {
   assert.deepEqual(fs.readdirSync(dir), ["s1.json"]);
   assert.equal(isGateOpen("s1", { dir, promptId: "p1" }), true);
 });
+
+test("the merge gate is separate from the ship gate", (t) => {
+  const dir = tempGateDir(t);
+  assert.equal(openGate("s1", { dir, kind: "merge" }), true);
+  assert.equal(isGateOpen("s1", { dir, kind: "merge" }), true);
+  assert.equal(isGateOpen("s1", { dir }), false, "the ship gate stays closed");
+  closeGate("s1", { dir, kind: "merge" });
+  assert.equal(isGateOpen("s1", { dir, kind: "merge" }), false);
+  assert.equal(openGate("s1", { dir, kind: "other" }), false);
+  assert.equal(isGateOpen("s1", { dir, kind: "other" }), false);
+});
+
+test("a gate opened with a prompt id is bound to that prompt", (t) => {
+  const dir = tempGateDir(t);
+  openGate("s1", { dir, kind: "merge", promptId: "p1" });
+  assert.equal(isGateOpen("s1", { dir, kind: "merge", promptId: "p1", readOnly: true }), true, "already bound, so a subagent of the turn passes");
+  assert.equal(isGateOpen("s1", { dir, kind: "merge", promptId: "p2" }), false);
+  assert.equal(isGateOpen("s1", { dir, kind: "merge", promptId: "p1" }), false, "a later prompt closed it");
+});

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { isGateOpen, openGate } from "../scripts/lib/ship-gate.mjs";
 import { SCRIPTS, runScript, tempRepo } from "./helpers.mjs";
 
 const decision = (stdout) => JSON.parse(stdout).hookSpecificOutput.permissionDecision;
@@ -140,6 +141,19 @@ test("the gate stays open while the stop hook keeps Claude working", (t) => {
   const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1", stop_hook_active: false }, env);
   assert.equal(JSON.parse(stop.stdout).decision, "block");
   assert.equal(runScript("guard-push.mjs", inSession("git push", repo.dir), env).stdout, "");
+});
+
+test("the stop hook closes the merge gate too", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  const dir = env.FLOW_SHIP_GATE_DIR;
+  openGate("session-1", { dir });
+  openGate("session-1", { dir, kind: "merge" });
+  const stop = runScript("check-on-stop.mjs", { hook_event_name: "Stop", cwd: repo.dir, session_id: "session-1" }, env);
+  assert.equal(stop.stdout, "");
+  assert.equal(isGateOpen("session-1", { dir }), false);
+  assert.equal(isGateOpen("session-1", { dir, kind: "merge" }), false);
 });
 
 test("the gate of an interrupted /flow:ship turn is closed for the next prompt", (t) => {
