@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { buildToastScript, encodePowerShell, macNotificationArgs, notificationCommand, showNotification, toastTitle, xmlEscape } from "../scripts/lib/toast.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { buildToastScript, encodePowerShell, macNotificationArgs, notificationCommand, readNotifChannel, showNotification, terminalNotifies, toastTitle, xmlEscape } from "../scripts/lib/toast.mjs";
 
 test("the title names the project folder", () => {
   assert.equal(toastTitle("C:\\Users\\me\\app"), "Claude Code · app");
@@ -111,4 +114,40 @@ test("showNotification starts the platform's tool and does nothing on other syst
   await showNotification("T", "M", { platform: "linux", spawn });
   await showNotification("T", "M", { platform: "aix", spawn });
   assert.deepEqual(calls, ["osascript", "notify-send"]);
+});
+
+test("iTerm2, Ghostty and kitty notify on their own under the default channel", () => {
+  for (const env of [{ TERM_PROGRAM: "iTerm.app" }, { TERM_PROGRAM: "ghostty" }, { TERM: "xterm-kitty" }, { KITTY_WINDOW_ID: "1" }]) {
+    assert.equal(terminalNotifies(env, undefined), true, JSON.stringify(env));
+    assert.equal(terminalNotifies(env, "auto"), true, JSON.stringify(env));
+  }
+  assert.equal(terminalNotifies({ TERM_PROGRAM: "iTerm.app" }, "iterm2_with_bell"), true);
+});
+
+test("other terminals and channels without a desktop notification keep the flow notification", () => {
+  for (const env of [{ TERM_PROGRAM: "Apple_Terminal" }, { TERM_PROGRAM: "vscode" }, { WT_SESSION: "x" }, {}]) {
+    assert.equal(terminalNotifies(env, undefined), false, JSON.stringify(env));
+  }
+  for (const channel of ["terminal_bell", "notifications_disabled", "kitty"]) {
+    assert.equal(terminalNotifies({ TERM_PROGRAM: "iTerm.app" }, channel), false, channel);
+  }
+});
+
+test("readNotifChannel reads preferredNotifChannel from settings.json, then .claude.json", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "flow-notif-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const home = path.join(dir, "home");
+  const config = path.join(home, ".claude");
+  fs.mkdirSync(config, { recursive: true });
+  assert.equal(readNotifChannel({ home, env: {} }), undefined);
+  fs.writeFileSync(path.join(home, ".claude.json"), JSON.stringify({ preferredNotifChannel: "terminal_bell" }));
+  assert.equal(readNotifChannel({ home, env: {} }), "terminal_bell");
+  fs.writeFileSync(path.join(config, "settings.json"), JSON.stringify({ preferredNotifChannel: "iterm2" }));
+  assert.equal(readNotifChannel({ home, env: {} }), "iterm2");
+  fs.writeFileSync(path.join(config, "settings.json"), "{ broken");
+  assert.equal(readNotifChannel({ home, env: {} }), "terminal_bell", "a broken settings.json is skipped");
+  const other = path.join(dir, "other");
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, "settings.json"), JSON.stringify({ preferredNotifChannel: "ghostty" }));
+  assert.equal(readNotifChannel({ home, env: { CLAUDE_CONFIG_DIR: other } }), "ghostty");
 });

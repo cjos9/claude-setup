@@ -1,5 +1,7 @@
 // Builds the PowerShell script for a Windows toast. Kept pure so tests don't need a desktop.
 import { spawn as nodeSpawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 // Windows PowerShell's own AppUserModelID: lets a toast show without registering an app.
@@ -24,6 +26,35 @@ export function toastTitle(cwd) {
   // only knows "/".
   const name = cwd ? (cwd.split(/[\\/]/).filter(Boolean).pop() ?? "") : "";
   return name ? `Claude Code · ${name}` : "Claude Code";
+}
+
+// Claude Code's preferredNotifChannel: from settings.json, else from the global config file.
+export function readNotifChannel({ home = os.homedir(), env = process.env } = {}) {
+  const dir = env.CLAUDE_CONFIG_DIR;
+  const files = [path.join(dir ?? path.join(home, ".claude"), "settings.json"), path.join(dir ?? home, ".claude.json")];
+  for (const file of files) {
+    try {
+      const channel = JSON.parse(fs.readFileSync(file, "utf8")).preferredNotifChannel;
+      if (typeof channel === "string") return channel;
+    } catch {
+      // Missing or unreadable: try the next file.
+    }
+  }
+  return undefined;
+}
+
+// The terminals in which Claude Code shows a desktop notification itself, with the channels that do it.
+const NATIVE_TERMINALS = [
+  { matches: (env) => env.TERM_PROGRAM === "iTerm.app", channels: ["iterm2", "iterm2_with_bell"] },
+  { matches: (env) => env.TERM_PROGRAM === "ghostty", channels: ["ghostty"] },
+  { matches: (env) => env.TERM === "xterm-kitty" || Boolean(env.KITTY_WINDOW_ID), channels: ["kitty"] },
+];
+
+// True when Claude Code already notifies in this terminal, so a flow notification would be a duplicate.
+export function terminalNotifies(env = process.env, channel = readNotifChannel()) {
+  const terminal = NATIVE_TERMINALS.find((candidate) => candidate.matches(env));
+  if (!terminal) return false;
+  return channel === undefined || channel === "auto" || terminal.channels.includes(channel);
 }
 
 export function buildToastScript(title, message) {
