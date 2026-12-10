@@ -23,7 +23,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MARKETPLACE = "claude-setup";
 const FLOW = `flow@${MARKETPLACE}`;
 const KEEP_BACKUPS = 10;
-const INSTALLED = "installed.json"; // the claude-setup version, the profile and team folder, the profile's keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
+const INSTALLED = "installed.json"; // the claude-setup version and checkout (read by the flow update notice), the profile and team folder, the profile's keys and values, the permission lists, autoMode and enabledPlugins the last install put into settings.json
 // The template's permission lists and plugins as installs put them into settings.json before
 // installed.json recorded them.
 const UNRECORDED_PLUGINS = {
@@ -294,7 +294,7 @@ export function main(argv, { home = os.homedir(), cwd = process.cwd(), log = con
       writeJson(settingsFile, next);
       log(`settings.json updated: ${changed.join(", ")}`);
     }
-    writeJson(path.join(stateDir, INSTALLED), { version, profile, team, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
+    writeJson(path.join(stateDir, INSTALLED), { version, repo: REPO, profile, team, keys: Object.keys(profileSettings), values: profileSettings, lists: managedLists(managed), autoMode: managed.autoMode ?? {}, plugins: managed.enabledPlugins ?? {} });
     claudeMd({ home, claudeDir, stateDir, profile, team, log });
     checkProfileClaudeMd(profile);
     profileSetup({ profile, stateDir, log });

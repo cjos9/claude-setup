@@ -8,7 +8,7 @@ const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const skill = (name, file = "SKILL.md") => fs.readFileSync(path.join(PLUGIN, "skills", name, file), "utf8");
 
 test("skills call scripts that exist", () => {
-  for (const name of ["ship", "setup-project"]) {
+  for (const name of ["ship", "setup-project", "update"]) {
     const scripts = [...skill(name).matchAll(/\$\{CLAUDE_SKILL_DIR\}\/\.\.\/\.\.\/scripts\/([\w-]+\.mjs)/g)].map(([, file]) => file);
     assert.ok(scripts.includes("forge.mjs"), `${name} asks forge.mjs`);
     for (const file of scripts) assert.ok(fs.existsSync(path.join(PLUGIN, "scripts", file)), `${name}: ${file}`);
@@ -22,7 +22,7 @@ test("ship covers GitHub, GitLab with and without glab, and other forges, and ne
 });
 
 test("flow skills work without superpowers and use its skills only when available", () => {
-  for (const name of ["ship", "setup-project", "wsl"]) {
+  for (const name of ["ship", "setup-project", "wsl", "update"]) {
     for (const line of skill(name).split("\n").filter((text) => text.includes("superpowers:"))) {
       assert.match(line, /superpowers:[\w-]+ if it is available/, `${name}: ${line}`);
     }
@@ -100,4 +100,14 @@ test("wsl stays out of the slash menu: Claude loads it when a Linux-only command
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(skill("wsl"))?.[1] ?? "";
   assert.match(frontmatter, /^user-invocable:\s*false\s*$/m);
   assert.doesNotMatch(frontmatter, /^disable-model-invocation:/m, "Claude must still be able to load it");
+});
+
+test("update runs only when the user starts it, asks first and installs through update.mjs", () => {
+  const text = skill("update");
+  assert.match(text, /^disable-model-invocation: true$/m);
+  for (const needle of ['update.mjs" status', 'update.mjs" apply', "restart Claude Code"]) assert.ok(text.includes(needle), needle);
+  assert.ok(text.indexOf("Ask") < text.indexOf('update.mjs" apply'), "it asks before it installs");
+  for (const reason of ["up-to-date", "local-changes", "local-commits", "not-on-release", "fetch-failed", "no-repo"]) assert.ok(text.includes(`\`${reason}\``), reason);
+  assert.ok(text.includes('cd "<repo>" && gh release view'), "release notes come from the claude-setup checkout, not the current project");
+  assert.match(text, /step is `install`.*installer again/s);
 });

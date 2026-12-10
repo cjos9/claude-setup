@@ -46,7 +46,7 @@ export function signedIn(output, host) {
 }
 
 // The current branch's upstream remote, else origin, else the first remote.
-function pickRemote(git) {
+export function pickRemote(git) {
   const remotes = git("remote").stdout.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
   const upstream = git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}");
   const fromUpstream = upstream.ok ? remotes.find((name) => upstream.stdout.trim().startsWith(`${name}/`)) : undefined;
