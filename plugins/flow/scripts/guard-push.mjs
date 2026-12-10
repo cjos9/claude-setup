@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: asks the user before Claude pushes to the default branch (or main/master), pushes
-// tags, force-pushes (with a lease, only to those branches), requests an auto-merge, merges a pull
-// or merge request, starts a deploy-capable pipeline or publishes a release. Outside /flow:ship it
+// tags, force-pushes (with a lease and --force-if-includes, only to those branches), requests an
+// auto-merge, merges a pull or merge request, starts a deploy-capable pipeline or publishes a release. Outside /flow:ship it
 // denies every other push and the opening of a pull or merge request. In the turn where the user
 // wrote merge (the merge gate) it allows a plain merge of the request without asking. Every other
 // command passes untouched.
@@ -52,9 +52,11 @@ await runHook(async (input) => {
   const gate = { promptId: input.prompt_id, readOnly: typeof input.agent_id === "string" };
   const session = typeof input.session_id === "string" ? input.session_id : null;
   const reason = assessCommand(command, options);
+  // Checked on every call, like the ship gate, so the merge turn's first shell call binds the gate.
+  const mergeOpen = session !== null && isGateOpen(session, { ...gate, kind: "merge" });
   // The user wrote merge: one lone plain merge goes through without asking. Anything chained to it
   // gets the usual answer.
-  if (reason && session !== null && isPlainMerge(command) && isGateOpen(session, { ...gate, kind: "merge" })) {
+  if (reason && mergeOpen && isPlainMerge(command)) {
     return preToolUseDecision("allow", "flow: the user wrote merge");
   }
   if (reason) return preToolUseDecision("ask", `flow: ${reason}. Approve only if you intend exactly this.`);

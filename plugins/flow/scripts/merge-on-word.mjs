@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // UserPromptSubmit hook: when the whole prompt is the word merge, opens the session's merge gate
 // for this turn and hands Claude the merge steps from skills/ship/merge.md. guard-push then lets
-// the plain merge through without asking; the turn's first merge binds the gate to its prompt.
+// the plain merge through without asking; the turn's first shell call binds the gate to its prompt.
 // Every other prompt closes a merge gate left open (an interrupted merge turn) and passes untouched.
 import fs from "node:fs";
 import path from "node:path";

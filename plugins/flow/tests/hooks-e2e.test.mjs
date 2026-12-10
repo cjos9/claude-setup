@@ -176,6 +176,16 @@ test("the merge gate opens unbound, so the turn's first merge binds it", (t) => 
   assert.equal(isGateOpen("session-1", { dir, kind: "merge", promptId: "later" }), false);
 });
 
+test("the merge turn's first shell call binds the merge gate, so a later turn cannot use it", (t) => {
+  const repo = tempRepo({ branch: "feat/x" });
+  t.after(repo.cleanup);
+  const env = gateEnv(t);
+  openGate("session-1", { dir: env.FLOW_SHIP_GATE_DIR, kind: "merge" });
+  runScript("guard-push.mjs", { ...inSession("gh pr checks", repo.dir), prompt_id: "merge-turn" }, env);
+  const later = runScript("guard-push.mjs", { ...inSession("gh pr merge 5 --merge", repo.dir), prompt_id: "later-turn" }, env);
+  assert.equal(decision(later.stdout), "ask");
+});
+
 test("an open merge gate allows a plain merge without asking", (t) => {
   const repo = tempRepo({ branch: "feat/x" });
   t.after(repo.cleanup);
